@@ -97,6 +97,9 @@
       menuLog: document.getElementById("menu-log"),
       menuTest: document.getElementById("menu-test"),
       menuRestart: document.getElementById("menu-restart"),
+      menuVersion: document.getElementById("menu-version"),
+      updateBanner: document.getElementById("update-banner"),
+      btnUpdateApp: document.getElementById("btn-update-app"),
       btnConfirmRestart: document.getElementById("btn-confirm-restart"),
       boardWrap: document.getElementById("board-wrap"),
       statusLine: document.getElementById("status-line"),
@@ -493,6 +496,30 @@
       requestAnimationFrame(step);
     }
 
+    function showKillReactionPopup(text) {
+      if (!text) return;
+      var el = document.createElement("div");
+      el.className = "kill-reaction-popup";
+      el.textContent = text;
+      els.popupLayer.appendChild(el);
+      var dur = (Config.TIMINGS && Config.TIMINGS.killPopupDurationMs) || 1500;
+      setTimeout(function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }, dur + 80);
+    }
+
+    function setVersionLabel(version) {
+      if (els.menuVersion) {
+        els.menuVersion.textContent = "Version: " + (version || "local");
+      }
+    }
+
+    function setUpdateBannerVisible(visible) {
+      if (els.updateBanner) {
+        els.updateBanner.classList.toggle("hidden", !visible);
+      }
+    }
+
     function setStatus(text) {
       els.statusLine.textContent = text || "";
     }
@@ -736,6 +763,9 @@
       setDieFace: setDieFace,
       renderPlayers: renderPlayers,
       flyScoreToBox: flyScoreToBox,
+      showKillReactionPopup: showKillReactionPopup,
+      setVersionLabel: setVersionLabel,
+      setUpdateBannerVisible: setUpdateBannerVisible,
       pulseScoreBox: pulseScoreBox,
       setStatus: setStatus,
       renderPawnPicker: renderPawnPicker,

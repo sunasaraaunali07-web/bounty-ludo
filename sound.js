@@ -1,18 +1,61 @@
 (function (root) {
   "use strict";
 
+  var isNode = typeof module !== "undefined" && module.exports && typeof require === "function";
+  var Config = isNode ? require("./config.js") : root.LudoConfig;
   var STORAGE_KEY = "bounty_ludo_muted_v1";
   var ctx = null;
   var muted = false;
+  var decodedKillBuffers = {};
+  var preloadStarted = false;
 
   try {
-    muted = localStorage.getItem(STORAGE_KEY) === "1";
+    if (typeof localStorage !== "undefined") {
+      muted = localStorage.getItem(STORAGE_KEY) === "1";
+    }
   } catch (err) {
     muted = false;
   }
 
+  /**
+   * Look up the kill sound & popup STRICTLY by the victim's own relative step (1-50).
+   * Never uses kill count, leader status, killer step, or global track index.
+   */
+  function getKillReactionForStep(victimStep) {
+    var list = (Config && Config.KILL_REACTIONS) || [];
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (victimStep >= r.minStep && victimStep <= r.maxStep) {
+        return {
+          minStep: r.minStep,
+          maxStep: r.maxStep,
+          sound: r.sound,
+          text: r.text,
+          victimStep: victimStep
+        };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * For a move's kills array, pick ONLY the victim with the highest victimFromStep.
+   */
+  function selectKillReaction(kills) {
+    if (!kills || kills.length === 0) {
+      return null;
+    }
+    var best = kills[0];
+    for (var i = 1; i < kills.length; i++) {
+      if (kills[i].victimFromStep > best.victimFromStep) {
+        best = kills[i];
+      }
+    }
+    return getKillReactionForStep(best.victimFromStep);
+  }
+
   function ensureContext() {
-    if (muted) {
+    if (muted || typeof window === "undefined") {
       return null;
     }
     if (!ctx) {
@@ -34,6 +77,51 @@
       }
     }
     return ctx;
+  }
+
+  /**
+   * Preload and decode the configured kill audio files into Web Audio buffers
+   * after the first user tap so phone playback is instant and reliable even on AI turns.
+   */
+  function preloadKillSounds() {
+    if (preloadStarted || typeof window === "undefined" || typeof fetch !== "function") {
+      return;
+    }
+    if (window.location && window.location.protocol === "file:") {
+      // fetch() is restricted on file://; playKillAudio falls back to HTMLAudioElement.
+      return;
+    }
+    preloadStarted = true;
+    var list = (Config && Config.KILL_REACTIONS) || [];
+    var ac = ctx || (function () {
+      var AudioCtx = root.AudioContext || root.webkitAudioContext;
+      if (!AudioCtx) return null;
+      try {
+        ctx = new AudioCtx();
+        return ctx;
+      } catch (err) {
+        return null;
+      }
+    })();
+    if (!ac) return;
+
+    list.forEach(function (entry) {
+      var url = entry.sound;
+      if (!url || decodedKillBuffers[url]) return;
+      fetch(url).then(function (res) {
+        if (!res || !res.ok) return null;
+        return res.arrayBuffer();
+      }).then(function (buf) {
+        if (!buf) return;
+        ac.decodeAudioData(buf.slice(0), function (audioBuf) {
+          decodedKillBuffers[url] = audioBuf;
+        }, function () {
+          // Decode failed — fallback sound will be used silently
+        });
+      }).catch(function () {
+        // Missing or offline file — fallback sound will be used silently
+      });
+    });
   }
 
   function tone(freq, endFreq, duration, type, volume, delay) {
@@ -81,9 +169,18 @@
     src.start(now);
   }
 
+  function playFallbackKill(isLeaderKill) {
+    if (isLeaderKill) LudoSound.leaderKill();
+    else LudoSound.kill();
+  }
+
   var LudoSound = {
+    getKillReactionForStep: getKillReactionForStep,
+    selectKillReaction: selectKillReaction,
+
     unlock: function () {
       ensureContext();
+      preloadKillSounds();
     },
     isMuted: function () {
       return muted;
@@ -97,6 +194,7 @@
       }
       if (!muted) {
         this.click();
+        preloadKillSounds();
       }
       return muted;
     },
@@ -104,7 +202,6 @@
       tone(640, 500, 0.048, "triangle", 0.07, 0);
     },
     roll: function () {
-      // Crisp 3D ivory die clacking against wood frame
       var offsets = [0, 0.055, 0.115, 0.185, 0.255, 0.33];
       offsets.forEach(function (d, idx) {
         playNoiseClick(0.038, 1200 + (idx % 3) * 380 + Math.random() * 240, 0.095 - idx * 0.008, d);
@@ -124,8 +221,51 @@
       tone(587, 587, 0.1, "sine", 0.075, 0);
       tone(880, 932, 0.15, "sine", 0.06, 0.05);
     },
+    /**
+     * Play the victim-step kill sound (replaces old kill & leader-kill sounds).
+     * Falls back cleanly to the generated sound if missing or blocked, with no errors.
+     */
+    playKillReaction: function (kills, isLeaderKill) {
+      var reaction = selectKillReaction(kills);
+      if (muted || typeof window === "undefined") {
+        return reaction;
+      }
+      if (!reaction || !reaction.sound) {
+        playFallbackKill(isLeaderKill);
+        return reaction;
+      }
+
+      // 1. Prefer decoded Web Audio buffer (instant & reliable on mobile after first tap)
+      var ac = ensureContext();
+      var buffer = decodedKillBuffers[reaction.sound];
+      if (ac && buffer) {
+        try {
+          var src = ac.createBufferSource();
+          src.buffer = buffer;
+          src.connect(ac.destination);
+          src.start(0);
+          return reaction;
+        } catch (err) {
+          // Fall through to HTMLAudioElement
+        }
+      }
+
+      // 2. Fallback to HTMLAudioElement (covers file:// or buffer still loading)
+      try {
+        var audio = new Audio(reaction.sound);
+        audio.preload = "auto";
+        var playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(function () {
+            playFallbackKill(isLeaderKill);
+          });
+        }
+      } catch (err) {
+        playFallbackKill(isLeaderKill);
+      }
+      return reaction;
+    },
     kill: function () {
-      // Punchy impact thud + sharp pluck + triumph pop
       tone(190, 52, 0.24, "sawtooth", 0.11, 0);
       playNoiseClick(0.12, 480, 0.14, 0);
       tone(494, 659, 0.11, "triangle", 0.09, 0.11);
@@ -173,5 +313,10 @@
     }
   };
 
-  root.LudoSound = LudoSound;
+  if (isNode) {
+    module.exports = LudoSound;
+  }
+  if (root) {
+    root.LudoSound = LudoSound;
+  }
 })(typeof window !== "undefined" ? window : globalThis);

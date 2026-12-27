@@ -57,6 +57,12 @@
     </div>
   </main>
 
+  <!-- Update available bar (shown ONLY on Setup or Winner screen, never mid-game) -->
+  <div id="update-banner" class="update-banner hidden" role="status" aria-live="polite">
+    <span>New update available</span>
+    <button type="button" id="btn-update-app" class="update-btn">Update</button>
+  </div>
+
   <!-- Flying score popups & crown transfer layer -->
   <div id="popup-layer" class="popup-layer" aria-hidden="true"></div>
 
@@ -74,6 +80,7 @@
       <button type="button" id="menu-test" class="btn-navy hidden">Test mode (local)</button>
       <button type="button" id="menu-restart" class="btn-red hidden">Restart</button>
       <button type="button" class="btn-navy" data-close-modal="menu-modal">Close</button>
+      <div id="menu-version" class="menu-version">Version: local</div>
     </div>
   </div>
 
@@ -178,6 +185,7 @@
     </div>
   </div>
 
+  <script src="./version.js"></script>
   <script src="./config.js"></script>
   <script src="./engine.js"></script>
   <script src="./ai.js"></script>

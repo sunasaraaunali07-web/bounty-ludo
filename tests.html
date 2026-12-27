@@ -160,9 +160,11 @@
     <div id="bonus-results" class="list"></div>
   </div>
 
-  <script src="config.js"></script>
-  <script src="engine.js"></script>
-  <script src="ai.js"></script>
+  <script src="./version.js"></script>
+  <script src="./config.js"></script>
+  <script src="./engine.js"></script>
+  <script src="./ai.js"></script>
+  <script src="./sound.js"></script>
   <script>
     (function () {
       "use strict";
@@ -170,6 +172,7 @@
       var Config = window.LudoConfig;
       var Engine = window.LudoEngine;
       var AI = window.LudoAI;
+      var Sound = window.LudoSound;
 
       /** Fast deterministic Mulberry32 PRNG so statistical tests are reproducible and crisp. */
       function makeRng(seed) {
@@ -591,6 +594,89 @@
             assert(r[2].playerIndex === 0, "1 kill pos 1 comes 3rd");
             assert(r[3].playerIndex === 3, "Lower points comes 4th");
             return "Order: [Green(50,2k,2nd), Yellow(50,2k,3rd), Red(50,1k,1st), Blue(20,5k,4th)].";
+          }
+        },
+        {
+          id: "K1",
+          name: "Kill reaction boundaries: 1, 12, 13, 25, 26, 38, 39, 50.",
+          run: function () {
+            var checks = [
+              [1, "kill1.mp3", "Aukaat mein reh"],
+              [12, "kill1.mp3", "Aukaat mein reh"],
+              [13, "kill2.mp3", "Chal saale"],
+              [25, "kill2.mp3", "Chal saale"],
+              [26, "kill3.mp4", "Ghar baith"],
+              [38, "kill3.mp4", "Ghar baith"],
+              [39, "kill4.mp4", "Darwaze se wapas"],
+              [50, "kill4.mp4", "Darwaze se wapas"]
+            ];
+            checks.forEach(function (c) {
+              var res = Sound.getKillReactionForStep(c[0]);
+              assert(res !== null, "Missing reaction for step " + c[0]);
+              assert(res.sound.indexOf(c[1]) !== -1, "Step " + c[0] + " expected " + c[1] + ", got " + res.sound);
+              assert(res.text.indexOf(c[2]) !== -1, "Step " + c[0] + " popup mismatch: " + res.text);
+            });
+            return "All 8 boundaries (1,12,13,25,26,38,39,50) matched exact sound & popup.";
+          }
+        },
+        {
+          id: "K2",
+          name: "Multi-kill picks ONLY the victim with the highest relative step.",
+          run: function () {
+            var r = Sound.selectKillReaction([
+              { victimFromStep: 7 },
+              { victimFromStep: 42 },
+              { victimFromStep: 19 }
+            ]);
+            assert(r && r.sound.indexOf("kill4.mp4") !== -1, "Expected highest victim (42) -> kill4, got " + (r && r.sound));
+            assert(r.victimStep === 42, "Expected victimStep=42");
+            return "Victims [7, 42, 19] -> selected step 42 (kill4.mp4).";
+          }
+        },
+        {
+          id: "K3",
+          name: "Non-red victim uses its OWN relative step, NOT the board track index.",
+          run: function () {
+            // Green starts at track 13. Put Green at track 1 (non-safe):
+            // Green's own relative step = (1 - 13 + 52) % 52 = 40 (kill4!), whereas board track index is 1 (would wrongly be kill1!).
+            var s = freshGame();
+            Engine.setPawnStep(s, 1, 0, 40); // Green step 40 -> track (13+40)%52 = 1
+            Engine.setPawnStep(s, 0, 0, 0);  // Red at start (step 0 -> track 0), roll 1 -> track 1
+            Engine.setCurrentPlayer(s, 0);
+            Engine.rollDice(s, null, 1);
+            var res = Engine.applyMove(s, "0-0");
+            assert(res.kills.length === 1, "Expected 1 kill");
+            assert(res.kills[0].victimFromStep === 40, "Expected Green victimFromStep=40, got " + res.kills[0].victimFromStep);
+            var reaction = Sound.selectKillReaction(res.kills);
+            assert(reaction && reaction.sound.indexOf("kill4.mp4") !== -1, "Expected kill4 for Green step 40 on track 1");
+            return "Green at track 1 (own step 40) -> selected kill4.mp4 (not track 1 / kill1).";
+          }
+        },
+        {
+          id: "K4",
+          name: "Kill count never changes the sound (1st kill at 45 -> kill4; 5th kill at 5 -> kill1).",
+          run: function () {
+            var s1 = freshGame();
+            assert(s1.players[0].kills === 0, "Starts at 0 kills");
+            // Red's 1st kill: Yellow at step 45 -> track (26+45)%52 = 19 (non-safe). Red at step 18, roll 1.
+            Engine.setPawnStep(s1, 2, 0, 45);
+            Engine.setPawnStep(s1, 0, 0, 18);
+            Engine.setCurrentPlayer(s1, 0);
+            Engine.rollDice(s1, null, 1);
+            var r1 = Engine.applyMove(s1, "0-0");
+            var rx1 = Sound.selectKillReaction(r1.kills);
+            assert(s1.players[0].kills === 1 && rx1.sound.indexOf("kill4.mp4") !== -1, "1st kill at step 45 must play kill4");
+
+            // Simulate Red's 5th kill: victim Blue at step 5 -> track (39+5)%52 = 44 (non-safe). Red at step 43, roll 1.
+            s1.players[0].kills = 4;
+            Engine.setPawnStep(s1, 3, 0, 5);
+            Engine.setPawnStep(s1, 0, 0, 43);
+            Engine.setCurrentPlayer(s1, 0);
+            Engine.rollDice(s1, null, 1);
+            var r5 = Engine.applyMove(s1, "0-0");
+            var rx5 = Sound.selectKillReaction(r5.kills);
+            assert(s1.players[0].kills === 5 && rx5.sound.indexOf("kill1.mp3") !== -1, "5th kill at step 5 must play kill1");
+            return "1st kill @45 -> kill4.mp4 | 5th kill @5 -> kill1.mp3.";
           }
         }
       ];

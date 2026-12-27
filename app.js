@@ -138,6 +138,7 @@
     ui.clearLog();
     ui.closeAllModals();
     ui.showScreen("game");
+    ui.setUpdateBannerVisible(false);
     ui.setDieFace(1, false);
     ui.syncTestPlayers(state.players);
     ui.updateTestControls(forcedDiceValue, testPlaceMode);
@@ -158,6 +159,7 @@
     testPlaceMode = false;
     ui.closeAllModals();
     ui.showScreen("setup");
+    syncUpdateBannerVisibility();
   }
 
   function maybeScheduleAITurn() {
@@ -390,32 +392,42 @@
         return wait(TIMINGS.yardExitMs, mySession);
       }).then(function (alive) {
         if (!alive) return false;
-        board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, 0, 70, false);
+        board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, 0, 80, false);
         board.pulseRing(playerIndex, 0, moveResult.pawnIndex, PLAYERS[playerIndex].color);
-        return wait(70, mySession);
+        return wait(80, mySession);
       });
     } else {
       moveResult.pathSteps.forEach(function (step, idx) {
+        var riseMs = Math.round(TIMINGS.stepHopMs * 0.56);
+        var fallMs = TIMINGS.stepHopMs - riseMs;
         chain = chain.then(function (alive) {
           if (!alive) return false;
           Sound.hop(idx);
-          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, Math.floor(TIMINGS.stepHopMs * 0.65), true);
-          return wait(Math.floor(TIMINGS.stepHopMs * 0.65), mySession);
+          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, riseMs, true);
+          return wait(riseMs, mySession);
         }).then(function (alive) {
           if (!alive) return false;
-          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, Math.floor(TIMINGS.stepHopMs * 0.35), false);
-          return wait(Math.floor(TIMINGS.stepHopMs * 0.35), mySession);
+          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, fallMs, false);
+          return wait(fallMs, mySession);
         });
       });
     }
+
+    // Pause ~300ms after landing before triggering kill effect or advancing to next turn
+    chain = chain.then(function (alive) {
+      if (!alive || !state) return false;
+      return wait(TIMINGS.landPauseMs || 300, mySession);
+    });
 
     chain.then(function (alive) {
       if (!alive || !state) return false;
 
       if (moveResult.kills.length > 0) {
         var anyLeader = moveResult.kills.some(function (k) { return k.wasLeaderKill; });
-        if (anyLeader) Sound.leaderKill();
-        else Sound.kill();
+        var reaction = Sound.playKillReaction(moveResult.kills, anyLeader);
+        if (reaction && reaction.text) {
+          ui.showKillReactionPopup(reaction.text);
+        }
 
         board.playKillBurst(moveResult.targetTrackIndex, anyLeader);
         moveResult.kills.forEach(function (k) {
@@ -442,7 +454,7 @@
       logMoveOutcome(moveResult);
 
       var afterDelay = moveResult.kills.length > 0
-        ? TIMINGS.killReturnMs + 80
+        ? Math.max(TIMINGS.killReturnMs + 80, TIMINGS.killPopupDurationMs || 1500)
         : moveResult.justFinished
           ? TIMINGS.finishPauseMs
           : moveResult.extraTurn
@@ -465,6 +477,7 @@
           if (mySession !== sessionId) return;
           Sound.win();
           ui.showWinnerModal(state);
+          syncUpdateBannerVisibility();
         }, TIMINGS.winScreenDelayMs);
         return;
       }
@@ -717,12 +730,89 @@
     }
   });
 
+  // ---------- Version Display & Safe In-App Update Manager ----------
+  ui.setVersionLabel(window.APP_VERSION || "local");
+
+  var waitingWorker = null;
+  var reloadingForUpdate = false;
+
+  function canShowUpdateBannerNow() {
+    var onSetup = !ui.els.setupScreen.classList.contains("hidden");
+    var onWinner = !document.getElementById("winner-modal").classList.contains("hidden");
+    return onSetup || onWinner;
+  }
+
+  function syncUpdateBannerVisibility() {
+    ui.setUpdateBannerVisible(Boolean(waitingWorker) && canShowUpdateBannerNow());
+  }
+
+  function markUpdateReady(worker) {
+    if (!worker) return;
+    waitingWorker = worker;
+    syncUpdateBannerVisibility();
+  }
+
+  if (ui.els.btnUpdateApp) {
+    ui.els.btnUpdateApp.addEventListener("click", function () {
+      if (!waitingWorker) return;
+      Sound.click();
+      ui.els.btnUpdateApp.disabled = true;
+      ui.els.btnUpdateApp.textContent = "Updating...";
+      try {
+        waitingWorker.postMessage({ type: "SKIP_WAITING" });
+      } catch (err) {
+        window.location.reload();
+      }
+    });
+  }
+
+  // Expose tiny local-only QA hook for testing update banner visibility in browser
+  if (isTestMode) {
+    window.__simulateUpdateReady = function () {
+      waitingWorker = {
+        postMessage: function () { window.location.reload(); }
+      };
+      syncUpdateBannerVisibility();
+    };
+  }
+
   if (
     "serviceWorker" in navigator &&
     (window.location.protocol === "https:" || window.location.protocol === "http:")
   ) {
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (reloadingForUpdate) return;
+      reloadingForUpdate = true;
+      window.location.reload();
+    });
+
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(function () {
+      navigator.serviceWorker.register("./sw.js", { scope: "./" }).then(function (reg) {
+        // Already waiting from an earlier background download
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          markUpdateReady(reg.waiting);
+        }
+
+        reg.addEventListener("updatefound", function () {
+          var newWorker = reg.installing;
+          if (!newWorker) return;
+          newWorker.addEventListener("statechange", function () {
+            if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
+              markUpdateReady(newWorker);
+            }
+          });
+        });
+
+        // Check immediately on app open
+        reg.update().catch(function () {});
+
+        // Check whenever returning to foreground
+        document.addEventListener("visibilitychange", function () {
+          if (document.visibilityState === "visible") {
+            reg.update().catch(function () {});
+          }
+        });
+      }).catch(function () {
         // Ignore registration errors on restricted origins
       });
     });

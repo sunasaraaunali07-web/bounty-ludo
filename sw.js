@@ -1,11 +1,12 @@
-/* Bounty Ludo Service Worker — offline support & clean cache updates */
+/* Bounty Ludo Service Worker — offline support & safe user-triggered updates */
 "use strict";
 
-var CACHE_VERSION = "bounty-ludo-v1";
+var CACHE_VERSION = "bounty-ludo-dev";
 var CORE_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
+  "./version.js",
   "./config.js",
   "./engine.js",
   "./ai.js",
@@ -19,17 +20,33 @@ var CORE_ASSETS = [
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
-  "./icons/apple-touch-icon-180.png"
+  "./icons/apple-touch-icon-180.png",
+  "./sounds/kill1.mp3",
+  "./sounds/kill2.mp3",
+  "./sounds/kill3.mp4",
+  "./sounds/kill4.mp4"
 ];
 
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(CACHE_VERSION).then(function (cache) {
-      return cache.addAll(CORE_ASSETS);
-    }).then(function () {
-      return self.skipWaiting();
+      // Cache each asset individually so a single missing optional sound never breaks install
+      return Promise.all(
+        CORE_ASSETS.map(function (asset) {
+          return cache.add(asset).catch(function () {
+            return null;
+          });
+        })
+      );
     })
   );
+  // Intentionally do NOT call skipWaiting() here so an active game never reloads unexpectedly.
+});
+
+self.addEventListener("message", function (event) {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", function (event) {
@@ -55,7 +72,6 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  // Only handle same-origin requests
   var reqUrl;
   try {
     reqUrl = new URL(req.url);
@@ -66,8 +82,25 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  // HTML navigations: network-first so updated deployments show immediately,
-  // falling back to cached index.html when offline.
+  // Always check network first for version.js so the latest version number displays
+  if (reqUrl.pathname.endsWith("/version.js")) {
+    event.respondWith(
+      fetch(req, { cache: "no-store" }).then(function (res) {
+        if (res && res.ok) {
+          var copy = res.clone();
+          caches.open(CACHE_VERSION).then(function (cache) {
+            cache.put(req, copy);
+          });
+        }
+        return res;
+      }).catch(function () {
+        return caches.match(req);
+      })
+    );
+    return;
+  }
+
+  // HTML navigations: network-first with offline cache fallback
   if (req.mode === "navigate" || (req.headers.get("accept") || "").indexOf("text/html") !== -1) {
     event.respondWith(
       fetch(req).then(function (res) {
@@ -87,7 +120,7 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  // Static assets: cache-first with background refresh (stale-while-revalidate)
+  // Static assets (including fonts, icons & sounds): cache-first with background refresh
   event.respondWith(
     caches.match(req).then(function (cached) {
       var networkFetch = fetch(req).then(function (res) {

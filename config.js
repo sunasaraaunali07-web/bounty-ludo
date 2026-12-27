@@ -119,9 +119,11 @@
     TIMINGS: {
       diceRollMs: 420,
       diceTickMs: 60,
-      stepHopMs: 105,
-      yardExitMs: 185,
-      killReturnMs: 280,
+      stepHopMs: 250,          // ~250ms per cell (roll of 6 takes ~1.5s)
+      landPauseMs: 300,        // pause after landing before kill effect / next turn
+      yardExitMs: 280,
+      killReturnMs: 800,       // visible return trip of killed pawn back to yard
+      killPopupDurationMs: 1500,
       autoPlayDelayMs: 280,
       aiThinkMs: 360,
       aiPostMoveMs: 200,
@@ -132,6 +134,17 @@
       finishPauseMs: 520,
       winScreenDelayMs: 700
     },
+
+    /**
+     * Kill sound & popup table keyed STRICTLY by the killed pawn's relative step
+     * (1-50 from its own start cell), never by kill count or board track index.
+     */
+    KILL_REACTIONS: [
+      { minStep: 1,  maxStep: 12, sound: "./sounds/kill1.mp3", text: "Aukaat mein reh, ghar ja! 😤" },
+      { minStep: 13, maxStep: 25, sound: "./sounds/kill2.mp3", text: "Chal saale, ghar ja! 🏠" },
+      { minStep: 26, maxStep: 38, sound: "./sounds/kill3.mp4", text: "Ghar baith kamine! 🤡" },
+      { minStep: 39, maxStep: 50, sound: "./sounds/kill4.mp4", text: "Darwaze se wapas ghar, saale! 😈" }
+    ],
 
     /** Heuristic weights for balanced computer players. */
     AI_WEIGHTS: {
