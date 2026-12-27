@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0a35a8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Bounty Ludo">
+  <title>Bounty Ludo</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon-180.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main id="app-shell" class="app-shell">
+    <!-- Slim Top Bar (matches v7 design) -->
+    <header class="w topbar">
+      <span class="brand-title">👑 Bounty Ludo</span>
+      <button type="button" id="btn-menu" class="menu-btn" aria-label="Open menu" aria-haspopup="dialog" aria-expanded="false">☰</button>
+    </header>
+
+    <!-- Setup Screen (matching v7 navy + gold style; all 4 seats Human by default) -->
+    <section id="setup-screen" class="w setup-screen" aria-labelledby="setup-heading">
+      <div class="setup-card">
+        <h2 id="setup-heading" class="lilita-title setup-heading">Set Up Table</h2>
+        <p class="setup-sub">Clockwise turns · Pass &amp; play for humans</p>
+        <div id="seat-list" class="seat-list"></div>
+        <p id="setup-error" class="setup-error hidden" role="alert"></p>
+        <button type="button" id="btn-start" class="btn-gold">Start Game</button>
+        <button type="button" id="btn-setup-rules" class="btn-navy">Rules &amp; Scoring</button>
+      </div>
+    </section>
+
+    <!-- Single-Screen Game Layout (exact v7 portrait layout, zero scrolling) -->
+    <div id="game-screen" class="game-layout hidden">
+      <!-- Above board: Red (left), Green (right) -->
+      <div class="w row" id="up" aria-label="Red and Green players">
+        <div id="pbox-0" class="pn" data-player-box="0" style="--c:#ff2038;--cd:#d10018"></div>
+        <div id="pbox-1" class="pn rt" data-player-box="1" style="--c:#00d455;--cd:#00963c"></div>
+      </div>
+
+      <!-- Square board in orange-gold frame -->
+      <div class="w frame" id="board-frame">
+        <div id="board-wrap" class="board-wrap"></div>
+        <div id="pawn-picker" class="pawn-picker hidden" aria-hidden="true"></div>
+      </div>
+
+      <!-- Below board: Blue (left), Yellow (right) -->
+      <div class="w row" id="down" aria-label="Blue and Yellow players">
+        <div id="pbox-3" class="pn" data-player-box="3" style="--c:#149cff;--cd:#0064d6"></div>
+        <div id="pbox-2" class="pn rt" data-player-box="2" style="--c:#ffd900;--cd:#e0a400"></div>
+      </div>
+
+      <p id="status-line" class="w status-line" aria-live="polite"></p>
+    </div>
+  </main>
+
+  <!-- Flying score popups & crown transfer layer -->
+  <div id="popup-layer" class="popup-layer" aria-hidden="true"></div>
+
+  <!-- Flat confetti canvas (shown on winner screen) -->
+  <canvas id="confetti-canvas" class="confetti-canvas hidden" aria-hidden="true"></canvas>
+
+  <!-- Menu Modal -->
+  <div id="menu-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+    <div class="modal-card modal-menu">
+      <h2 id="menu-title" class="lilita-title modal-title">Menu</h2>
+      <button type="button" id="menu-rules" class="btn-gold">Rules</button>
+      <button type="button" id="menu-sound" class="btn-gold" aria-pressed="false">Sound: On</button>
+      <button type="button" id="menu-log" class="btn-gold hidden">Recent moves</button>
+      <button type="button" id="menu-install" class="btn-gold hidden">Install App</button>
+      <button type="button" id="menu-test" class="btn-navy hidden">Test mode (local)</button>
+      <button type="button" id="menu-restart" class="btn-red hidden">Restart</button>
+      <button type="button" class="btn-navy" data-close-modal="menu-modal">Close</button>
+    </div>
+  </div>
+
+  <!-- Rules Modal -->
+  <div id="rules-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <h2 id="rules-title" class="lilita-title modal-title">Rules &amp; Scoring</h2>
+        <button type="button" class="modal-close" data-close-modal="rules-modal" aria-label="Close rules">✕</button>
+      </div>
+      <div id="rules-content" class="rules-content"></div>
+      <button type="button" class="btn-gold" data-close-modal="rules-modal">Got it</button>
+    </div>
+  </div>
+
+  <!-- Recent Moves Modal -->
+  <div id="log-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="log-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <h2 id="log-title" class="lilita-title modal-title">Recent moves</h2>
+        <button type="button" class="modal-close" data-close-modal="log-modal" aria-label="Close recent moves">✕</button>
+      </div>
+      <ul id="log-list" class="log-list"></ul>
+      <button type="button" class="btn-gold" data-close-modal="log-modal">Close</button>
+    </div>
+  </div>
+
+  <!-- Restart Confirmation Modal -->
+  <div id="restart-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="restart-title">
+    <div class="modal-card modal-menu">
+      <h2 id="restart-title" class="lilita-title modal-title">Restart?</h2>
+      <p class="modal-copy">Scores and progress will clear and return to setup.</p>
+      <button type="button" id="btn-confirm-restart" class="btn-red">Restart Game</button>
+      <button type="button" class="btn-navy" data-close-modal="restart-modal">Cancel</button>
+    </div>
+  </div>
+
+  <!-- Winner Screen Modal -->
+  <div id="winner-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="winner-title">
+    <div class="modal-card modal-wide">
+      <div class="winner-banner">
+        <div class="winner-crown" aria-hidden="true">👑</div>
+        <h2 id="winner-title" class="lilita-title modal-title">Winner!</h2>
+        <p id="winner-subtitle" class="winner-sub"></p>
+      </div>
+      <div id="winner-table-wrap" class="ranking-table-wrap"></div>
+      <p id="winner-tie-note" class="winner-tie-note"></p>
+      <div class="winner-actions">
+        <button type="button" id="btn-play-again" class="btn-gold">Play Again</button>
+        <button type="button" id="btn-winner-setup" class="btn-navy">Change Players</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Local-Only Test Mode Modal (?test=1 on file/localhost only) -->
+  <div id="test-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="test-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <h2 id="test-title" class="lilita-title modal-title">Test mode</h2>
+        <button type="button" class="modal-close" data-close-modal="test-modal" aria-label="Close test mode">✕</button>
+      </div>
+      <div class="test-grid">
+        <div class="test-row">
+          <span class="test-label">Next dice:</span>
+          <span id="test-forced-badge" class="test-chip">Auto</span>
+        </div>
+        <div id="test-dice-buttons" class="test-row"></div>
+        <div class="test-row">
+          <select id="test-player-select" class="test-select" aria-label="Test player"></select>
+          <select id="test-pawn-select" class="test-select" aria-label="Test pawn">
+            <option value="0">Pawn 1</option>
+            <option value="1">Pawn 2</option>
+            <option value="2">Pawn 3</option>
+            <option value="3">Pawn 4</option>
+          </select>
+        </div>
+        <div class="test-row">
+          <button type="button" id="test-place-toggle" class="test-btn">Place on click: OFF</button>
+          <button type="button" id="test-set-turn" class="test-btn">Set Turn</button>
+        </div>
+        <div class="test-row">
+          <span class="test-label">Quick put:</span>
+          <button type="button" class="test-btn" data-quick-step="-1">Yard</button>
+          <button type="button" class="test-btn" data-quick-step="0">Start</button>
+          <button type="button" class="test-btn" data-quick-step="8">Star</button>
+          <button type="button" class="test-btn" data-quick-step="50">Step 50</button>
+          <button type="button" class="test-btn" data-quick-step="55">Col 55</button>
+          <button type="button" class="test-btn" data-quick-step="56">Home</button>
+        </div>
+        <div class="test-row">
+          <span class="test-label">Sixes:</span>
+          <button type="button" id="test-reset-sixes" class="test-btn">Reset 6s</button>
+          <button type="button" id="test-two-sixes" class="test-btn">Set Two 6s</button>
+        </div>
+        <div class="test-row">
+          <span class="test-label">Points:</span>
+          <input id="test-points-input" class="test-input" type="number" min="0" max="999" value="0" style="width:76px" aria-label="Test points value">
+          <button type="button" id="test-set-points" class="test-btn">Set Points</button>
+        </div>
+        <p id="test-hint" class="test-hint">Forced dice bypass no-third-six for one roll, then return to Auto. Disabled on public websites.</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="./config.js"></script>
+  <script src="./engine.js"></script>
+  <script src="./ai.js"></script>
+  <script src="./sound.js"></script>
+  <script src="./board.js"></script>
+  <script src="./ui.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

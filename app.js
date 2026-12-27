@@ -1,0 +1,730 @@
+(function () {
+  "use strict";
+
+  var Config = window.LudoConfig;
+  var Engine = window.LudoEngine;
+  var AI = window.LudoAI;
+  var Sound = window.LudoSound;
+  var BoardMod = window.LudoBoard;
+  var UIMod = window.LudoUI;
+
+  var TIMINGS = Config.TIMINGS;
+  var BOARD = Config.BOARD;
+  var PLAYERS = Config.PLAYERS;
+
+  /**
+   * Enable ?test=1 ONLY in local environments (double-clicked file:// or localhost).
+   * Public deployments (GitHub Pages, Netlify, custom domains) always disable it.
+   */
+  function isLocalEnvironment() {
+    var proto = window.location.protocol;
+    var host = window.location.hostname || "";
+    return (
+      proto === "file:" ||
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host === "[::1]" ||
+      /\.local$/i.test(host)
+    );
+  }
+
+  var isTestMode = false;
+  try {
+    isTestMode = isLocalEnvironment() && new URLSearchParams(window.location.search).get("test") === "1";
+  } catch (err) {
+    isTestMode = isLocalEnvironment() && window.location.search.indexOf("test=1") !== -1;
+  }
+
+  var state = null;
+  var isBusy = false;
+  var currentLegalMoves = [];
+  var lastSeatConfigs = null;
+  var sessionId = 0;
+  var activeTimers = [];
+
+  var forcedDiceValue = null;
+  var testPlaceMode = false;
+
+  var ui = UIMod.createUI({
+    onDieClick: function () {
+      if (!state || state.players[state.currentPlayerIndex].type !== "human") return;
+      performRoll();
+    }
+  });
+
+  var board = BoardMod.createBoard(ui.els.boardWrap, {
+    onPawnClick: function (pawnId) {
+      handlePawnPick(pawnId);
+    },
+    onCellClick: function (cell) {
+      handleTestCellClick(cell);
+    }
+  });
+
+  function schedule(fn, delayMs) {
+    var id = setTimeout(function () {
+      var idx = activeTimers.indexOf(id);
+      if (idx !== -1) activeTimers.splice(idx, 1);
+      fn();
+    }, delayMs);
+    activeTimers.push(id);
+    return id;
+  }
+
+  function clearAllTimers() {
+    while (activeTimers.length > 0) {
+      clearTimeout(activeTimers.pop());
+    }
+  }
+
+  function wait(ms, expectedSession) {
+    return new Promise(function (resolve) {
+      schedule(function () {
+        resolve(expectedSession === sessionId);
+      }, ms);
+    });
+  }
+
+  function selectedTestPawnId() {
+    if (!isTestMode || !testPlaceMode || !state) return null;
+    var t = ui.getSelectedTestTarget();
+    return t.playerIndex + "-" + t.pawnIndex;
+  }
+
+  function refreshView(options) {
+    options = options || {};
+    if (!state) return;
+
+    var player = state.players[state.currentPlayerIndex];
+    var showMovable =
+      !isBusy &&
+      state.phase === "await_move" &&
+      player.type === "human" &&
+      !(isTestMode && testPlaceMode);
+
+    var movableIds = showMovable
+      ? currentLegalMoves.map(function (m) { return m.pawnId; })
+      : [];
+
+    board.render(state, movableIds, {
+      transitionMs: options.transitionMs || 0,
+      selectedTestPawnId: selectedTestPawnId()
+    });
+    ui.renderPlayers(state, {
+      isBusy: isBusy,
+      animateCrown: options.animateCrown === true,
+      onCrownTransfer: function () { Sound.crownTransfer(); }
+    });
+    ui.renderPawnPicker(
+      state,
+      showMovable ? currentLegalMoves : [],
+      handlePawnPick,
+      isBusy
+    );
+  }
+
+  function startNewGame(seatConfigs) {
+    sessionId += 1;
+    clearAllTimers();
+    isBusy = false;
+    currentLegalMoves = [];
+    forcedDiceValue = null;
+    testPlaceMode = false;
+    lastSeatConfigs = seatConfigs.map(function (c) { return { name: c.name, type: c.type }; });
+
+    state = Engine.createGame(lastSeatConfigs);
+    board.setYardNames(state.players);
+    ui.clearLog();
+    ui.closeAllModals();
+    ui.showScreen("game");
+    ui.setDieFace(1, false);
+    ui.syncTestPlayers(state.players);
+    ui.updateTestControls(forcedDiceValue, testPlaceMode);
+
+    var first = state.players[state.currentPlayerIndex];
+    ui.addLog("Game started! " + first.name + " rolls first.");
+    ui.setStatus(first.type === "human" ? first.name + ": tap your die" : first.name + " thinking...");
+    refreshView();
+    maybeScheduleAITurn();
+  }
+
+  function returnToSetup() {
+    sessionId += 1;
+    clearAllTimers();
+    isBusy = false;
+    currentLegalMoves = [];
+    forcedDiceValue = null;
+    testPlaceMode = false;
+    ui.closeAllModals();
+    ui.showScreen("setup");
+  }
+
+  function maybeScheduleAITurn() {
+    if (!state || state.phase === "game_over" || isBusy) return;
+    var current = state.players[state.currentPlayerIndex];
+    if (current.type !== "computer") return;
+    var mySession = sessionId;
+    isBusy = true;
+    ui.renderPlayers(state, { isBusy: true });
+    ui.setStatus(current.name + " rolling...");
+    schedule(function () {
+      if (mySession !== sessionId || !state || state.phase === "game_over") return;
+      isBusy = false;
+      performRoll();
+    }, TIMINGS.aiThinkMs);
+  }
+
+  function performRoll() {
+    if (!state || state.phase !== "await_roll" || isBusy) return;
+    Sound.unlock();
+
+    var mySession = sessionId;
+    var rollerIndex = state.currentPlayerIndex;
+    var roller = state.players[rollerIndex];
+    var forced = isTestMode && forcedDiceValue !== null ? forcedDiceValue : undefined;
+
+    if (forced !== undefined) {
+      forcedDiceValue = null;
+      ui.updateTestControls(null, testPlaceMode, "Used forced roll " + forced + ". Reset to Auto.");
+    }
+
+    isBusy = true;
+    currentLegalMoves = [];
+    ui.renderPlayers(state, { isBusy: true });
+    ui.setStatus(roller.name + " rolling...");
+
+    var rollResult;
+    try {
+      rollResult = Engine.rollDice(state, Math.random, forced);
+    } catch (err) {
+      isBusy = false;
+      ui.setStatus("Roll error: " + err.message);
+      refreshView();
+      return;
+    }
+
+    Sound.roll();
+    ui.setDieFace(rollResult.value, true);
+
+    wait(TIMINGS.diceRollMs, mySession).then(function (ok) {
+      if (!ok || !state) return;
+      ui.setDieFace(rollResult.value, false);
+
+      var tagBits = [];
+      if (rollResult.meta.forced) tagBits.push("forced");
+      else if (rollResult.meta.sixBlocked) tagBits.push("1–5 only");
+      else if (rollResult.meta.boostActive) tagBits.push("boosted");
+      var tagStr = tagBits.length ? " (" + tagBits.join(", ") + ")" : "";
+
+      if (rollResult.outcome === "no_moves") {
+        Sound.noMove();
+        if (rollResult.extraTurn) {
+          Sound.extraRoll();
+          ui.addLog(roller.name + " rolled 6" + tagStr + " — no move, extra roll!");
+          ui.setStatus(roller.name + " rolled 6 — extra roll!");
+        } else {
+          ui.addLog(roller.name + " rolled " + rollResult.value + tagStr + " — no legal move.");
+          ui.setStatus(roller.name + " rolled " + rollResult.value + " — pass");
+        }
+        refreshView();
+        wait(TIMINGS.noMovePauseMs, mySession).then(function (alive) {
+          if (!alive) return;
+          isBusy = false;
+          var next = state.players[state.currentPlayerIndex];
+          ui.setStatus(
+            rollResult.extraTurn
+              ? next.name + ": roll again!"
+              : next.type === "human"
+                ? next.name + ": tap your die"
+                : next.name + " rolling..."
+          );
+          refreshView();
+          maybeScheduleAITurn();
+        });
+        return;
+      }
+
+      currentLegalMoves = rollResult.legalMoves;
+
+      if (roller.type === "computer") {
+        ui.setStatus(roller.name + " rolled " + rollResult.value + tagStr);
+        refreshView();
+        wait(TIMINGS.autoPlayDelayMs, mySession).then(function (alive) {
+          if (!alive) return;
+          var chosen = AI.chooseMove(state, currentLegalMoves, Math.random);
+          if (!chosen) {
+            isBusy = false;
+            refreshView();
+            return;
+          }
+          executeMove(chosen.pawnId, mySession);
+        });
+        return;
+      }
+
+      if (currentLegalMoves.length === 1) {
+        ui.setStatus(roller.name + " rolled " + rollResult.value + tagStr);
+        refreshView();
+        wait(TIMINGS.autoPlayDelayMs, mySession).then(function (alive) {
+          if (!alive) return;
+          executeMove(currentLegalMoves[0].pawnId, mySession);
+        });
+        return;
+      }
+
+      isBusy = false;
+      ui.setStatus(roller.name + " rolled " + rollResult.value + " — tap a glowing pawn");
+      refreshView();
+    });
+  }
+
+  function handlePawnPick(pawnId) {
+    if (!state || isBusy) return;
+
+    if (isTestMode && testPlaceMode) {
+      var parts = pawnId.split("-");
+      ui.els.testPlayerSelect.value = parts[0];
+      ui.els.testPawnSelect.value = parts[1];
+      ui.updateTestControls(
+        forcedDiceValue,
+        testPlaceMode,
+        "Selected " + state.players[Number(parts[0])].name + " pawn " + (Number(parts[1]) + 1) + ". Click a board cell."
+      );
+      refreshView();
+      return;
+    }
+
+    if (state.phase !== "await_move") return;
+    var current = state.players[state.currentPlayerIndex];
+    if (current.type !== "human") return;
+    if (!currentLegalMoves.some(function (m) { return m.pawnId === pawnId; })) return;
+
+    Sound.unlock();
+    isBusy = true;
+    executeMove(pawnId, sessionId);
+  }
+
+  function showFlyingScorePopups(moveResult) {
+    var delay = 0;
+    moveResult.scoreEvents.forEach(function (ev) {
+      var currentDelay = delay;
+      delay += TIMINGS.popupStaggerMs;
+
+      schedule(function () {
+        var origin;
+        if (typeof ev.trackIndex === "number") {
+          origin = board.getTrackScreenPoint(ev.trackIndex);
+        } else if (ev.type === "finish") {
+          origin = board.getScreenPoint(ev.playerIndex, BOARD.homeStep, 0);
+        }
+        if (!origin) {
+          origin = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+        }
+        ui.flyScoreToBox(ev.label, ev.type, origin.x, origin.y, ev.playerIndex, function () {
+          Sound.scoreTick();
+        });
+      }, currentDelay);
+    });
+  }
+
+  function logMoveOutcome(moveResult) {
+    var mover = state.players[moveResult.playerIndex];
+    var msg;
+    if (moveResult.leavesYard) {
+      msg = mover.name + " rolled 6 and brought pawn " + (moveResult.pawnIndex + 1) + " out.";
+    } else if (moveResult.reachesHome) {
+      msg = mover.name + " rolled " + moveResult.roll + " and brought pawn " + (moveResult.pawnIndex + 1) + " home!";
+    } else {
+      msg = mover.name + " rolled " + moveResult.roll + " (pawn " + (moveResult.pawnIndex + 1) + " → " + moveResult.toStep + ").";
+    }
+
+    var kind = "";
+    if (moveResult.kills.length > 0) {
+      var kParts = moveResult.kills.map(function (k) {
+        var vic = state.players[k.victimIndex];
+        return vic.name + (k.wasLeaderKill ? " [leader +" + k.killPoints + "]" : " [+" + k.killPoints + "]");
+      });
+      msg += " Killed " + kParts.join(", ") + "!";
+      kind = "kill";
+    }
+
+    if (moveResult.justFinished) {
+      var ord = moveResult.finishPosition === 1 ? "1st" : moveResult.finishPosition === 2 ? "2nd" : "3rd";
+      msg += " Finished " + ord + " (+" + moveResult.finishPoints + ")!";
+      kind = "finish";
+    } else if (moveResult.extraTurn) {
+      msg += " Extra roll!";
+    }
+
+    ui.addLog(msg, kind);
+  }
+
+  function executeMove(pawnId, mySession) {
+    if (!state || mySession !== sessionId) return;
+
+    var playerIndex = state.currentPlayerIndex;
+    var mover = state.players[playerIndex];
+    var moveResult;
+    try {
+      moveResult = Engine.applyMove(state, pawnId);
+    } catch (err) {
+      isBusy = false;
+      ui.setStatus("Move error: " + err.message);
+      refreshView();
+      return;
+    }
+
+    currentLegalMoves = [];
+    board.render(state, [], { skipPositions: true });
+    ui.renderPawnPicker(state, [], handlePawnPick, true);
+    ui.renderPlayers(state, { isBusy: true });
+
+    var chain = Promise.resolve(true);
+
+    if (moveResult.leavesYard) {
+      chain = chain.then(function (alive) {
+        if (!alive) return false;
+        Sound.exitYard();
+        board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, 0, TIMINGS.yardExitMs, true);
+        return wait(TIMINGS.yardExitMs, mySession);
+      }).then(function (alive) {
+        if (!alive) return false;
+        board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, 0, 70, false);
+        board.pulseRing(playerIndex, 0, moveResult.pawnIndex, PLAYERS[playerIndex].color);
+        return wait(70, mySession);
+      });
+    } else {
+      moveResult.pathSteps.forEach(function (step, idx) {
+        chain = chain.then(function (alive) {
+          if (!alive) return false;
+          Sound.hop(idx);
+          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, Math.floor(TIMINGS.stepHopMs * 0.65), true);
+          return wait(Math.floor(TIMINGS.stepHopMs * 0.65), mySession);
+        }).then(function (alive) {
+          if (!alive) return false;
+          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, Math.floor(TIMINGS.stepHopMs * 0.35), false);
+          return wait(Math.floor(TIMINGS.stepHopMs * 0.35), mySession);
+        });
+      });
+    }
+
+    chain.then(function (alive) {
+      if (!alive || !state) return false;
+
+      if (moveResult.kills.length > 0) {
+        var anyLeader = moveResult.kills.some(function (k) { return k.wasLeaderKill; });
+        if (anyLeader) Sound.leaderKill();
+        else Sound.kill();
+
+        board.playKillBurst(moveResult.targetTrackIndex, anyLeader);
+        moveResult.kills.forEach(function (k) {
+          board.movePawnToStep(k.victimPawnId, k.victimIndex, k.victimPawnIndex, BOARD.yardStep, TIMINGS.killReturnMs, false);
+        });
+      } else if (moveResult.reachesHome) {
+        Sound.home();
+        board.pulseRing(playerIndex, BOARD.homeStep, moveResult.pawnIndex, "#ffe46e");
+      } else if (moveResult.safeLanding && !moveResult.leavesYard) {
+        Sound.safe();
+        board.pulseRing(playerIndex, moveResult.toStep, moveResult.pawnIndex, "#e6a516");
+      }
+
+      if (moveResult.justFinished) {
+        Sound.finish();
+      }
+
+      ui.renderPlayers(state, {
+        isBusy: true,
+        animateCrown: true,
+        onCrownTransfer: function () { Sound.crownTransfer(); }
+      });
+      showFlyingScorePopups(moveResult);
+      logMoveOutcome(moveResult);
+
+      var afterDelay = moveResult.kills.length > 0
+        ? TIMINGS.killReturnMs + 80
+        : moveResult.justFinished
+          ? TIMINGS.finishPauseMs
+          : moveResult.extraTurn
+            ? TIMINGS.extraRollNoticeMs
+            : TIMINGS.aiPostMoveMs;
+
+      return wait(afterDelay, mySession);
+    }).then(function (alive) {
+      if (!alive || !state) return;
+
+      board.render(state, [], { transitionMs: 110, selectedTestPawnId: selectedTestPawnId() });
+
+      if (moveResult.gameEnded) {
+        isBusy = false;
+        var winner = state.players[Engine.getRankings(state)[0].playerIndex];
+        ui.setStatus(winner.name + " wins!");
+        ui.addLog("Game over! Winner: " + winner.name + "!", "finish");
+        refreshView();
+        schedule(function () {
+          if (mySession !== sessionId) return;
+          Sound.win();
+          ui.showWinnerModal(state);
+        }, TIMINGS.winScreenDelayMs);
+        return;
+      }
+
+      isBusy = false;
+      var next = state.players[state.currentPlayerIndex];
+      if (moveResult.extraTurn) {
+        if (moveResult.kills.length === 0 && !moveResult.reachesHome) {
+          Sound.extraRoll();
+        }
+        ui.setStatus(mover.name + ": extra roll!");
+      } else {
+        ui.setStatus(next.type === "human" ? next.name + ": tap your die" : next.name + " rolling...");
+      }
+
+      refreshView();
+      maybeScheduleAITurn();
+    });
+  }
+
+  // ---------- Local-Only Test Mode (?test=1) ----------
+  function handleTestCellClick(cell) {
+    if (!isTestMode || !testPlaceMode || !state || isBusy) return;
+    var target = ui.getSelectedTestTarget();
+    var pIdx = target.playerIndex;
+    var pawnIdx = target.pawnIndex;
+    var player = state.players[pIdx];
+    var newStep;
+
+    if (cell.kind === "yard") {
+      newStep = BOARD.yardStep;
+    } else if (cell.kind === "home") {
+      if (cell.playerIndex !== pIdx) {
+        ui.updateTestControls(forcedDiceValue, testPlaceMode, "That home triangle belongs to " + state.players[cell.playerIndex].name + ".");
+        return;
+      }
+      newStep = BOARD.homeStep;
+    } else if (cell.kind === "home_col") {
+      if (cell.playerIndex !== pIdx) {
+        ui.updateTestControls(forcedDiceValue, testPlaceMode, "That home column belongs to " + state.players[cell.playerIndex].name + ".");
+        return;
+      }
+      newStep = cell.step;
+    } else if (cell.kind === "track") {
+      var rel = (cell.trackIndex - player.startCell + BOARD.trackLength) % BOARD.trackLength;
+      if (rel > BOARD.maxTrackStep) {
+        ui.updateTestControls(forcedDiceValue, testPlaceMode, player.name + " skips track cell " + cell.trackIndex + ".");
+        return;
+      }
+      newStep = rel;
+    } else {
+      return;
+    }
+
+    Engine.setPawnStep(state, pIdx, pawnIdx, newStep);
+    if (state.phase === "await_move" && state.currentPlayerIndex === pIdx) {
+      currentLegalMoves = Engine.getLegalMoves(state, pIdx, state.pendingRoll);
+      if (currentLegalMoves.length === 0) {
+        state.phase = "await_roll";
+        state.pendingRoll = null;
+      }
+    }
+    ui.updateTestControls(forcedDiceValue, testPlaceMode, "Moved " + player.name + " pawn " + (pawnIdx + 1) + " to step " + newStep + ".");
+    refreshView({ transitionMs: 110, animateCrown: true });
+  }
+
+  if (isTestMode) {
+    ui.initTestPanel({
+      onSelectForcedDice: function (val) {
+        forcedDiceValue = val;
+        ui.updateTestControls(forcedDiceValue, testPlaceMode, val === null ? "Next roll uses normal rules." : "Next roll forced to " + val + " (one-shot).");
+      },
+      onTogglePlaceMode: function () {
+        testPlaceMode = !testPlaceMode;
+        ui.updateTestControls(
+          forcedDiceValue,
+          testPlaceMode,
+          testPlaceMode ? "Close menu and click any board cell to place the selected pawn." : "Place mode off."
+        );
+        refreshView();
+      },
+      onSelectTestPawn: function () {
+        refreshView();
+      },
+      onQuickStep: function (step) {
+        if (!state) return;
+        if (isBusy) {
+          ui.updateTestControls(forcedDiceValue, testPlaceMode, "Wait for animation to finish first.");
+          return;
+        }
+        var t = ui.getSelectedTestTarget();
+        Engine.setPawnStep(state, t.playerIndex, t.pawnIndex, step);
+        if (state.phase === "await_move" && state.currentPlayerIndex === t.playerIndex) {
+          currentLegalMoves = Engine.getLegalMoves(state, t.playerIndex, state.pendingRoll);
+        }
+        ui.updateTestControls(forcedDiceValue, testPlaceMode, "Placed " + state.players[t.playerIndex].name + " pawn " + (t.pawnIndex + 1) + " at step " + step + ".");
+        refreshView({ transitionMs: 110 });
+      },
+      onSetTurn: function () {
+        if (!state) return;
+        if (isBusy) {
+          ui.updateTestControls(forcedDiceValue, testPlaceMode, "Wait for animation to finish first.");
+          return;
+        }
+        var t = ui.getSelectedTestTarget();
+        if (Engine.setCurrentPlayer(state, t.playerIndex)) {
+          currentLegalMoves = [];
+          ui.setStatus(state.players[t.playerIndex].name + ": tap your die");
+          ui.updateTestControls(forcedDiceValue, testPlaceMode, "Turn set to " + state.players[t.playerIndex].name + ".");
+          refreshView();
+        } else {
+          ui.updateTestControls(forcedDiceValue, testPlaceMode, "That player already finished.");
+        }
+      },
+      onSetSixes: function (count) {
+        if (!state) return;
+        if (isBusy) {
+          ui.updateTestControls(forcedDiceValue, testPlaceMode, "Wait for animation to finish first.");
+          return;
+        }
+        Engine.setConsecutiveSixes(state, count);
+        ui.updateTestControls(forcedDiceValue, testPlaceMode, "Consecutive sixes set to " + count + ".");
+        refreshView();
+      },
+      onSetPoints: function (pts) {
+        if (!state) return;
+        if (isBusy) {
+          ui.updateTestControls(forcedDiceValue, testPlaceMode, "Wait for animation to finish first.");
+          return;
+        }
+        var t = ui.getSelectedTestTarget();
+        Engine.setPlayerPoints(state, t.playerIndex, pts);
+        ui.updateTestControls(forcedDiceValue, testPlaceMode, state.players[t.playerIndex].name + " set to " + Math.max(0, Math.floor(pts || 0)) + " pts.");
+        refreshView({ animateCrown: true });
+      }
+    });
+  }
+
+  // ---------- Wire Main & Menu Controls ----------
+  ui.els.btnStart.addEventListener("click", function () {
+    Sound.unlock();
+    Sound.click();
+    var configs = ui.getSeatConfigs();
+    if (!configs) return;
+    startNewGame(configs);
+  });
+
+  ui.els.btnSetupRules.addEventListener("click", function () {
+    Sound.unlock();
+    Sound.click();
+    ui.openModal("rules-modal");
+  });
+
+  ui.els.btnMenu.addEventListener("click", function () {
+    Sound.unlock();
+    Sound.click();
+    ui.openModal("menu-modal");
+  });
+
+  ui.els.menuRules.addEventListener("click", function () {
+    Sound.click();
+    ui.closeModal("menu-modal");
+    ui.openModal("rules-modal");
+  });
+
+  ui.updateMuteButton(Sound.isMuted());
+  ui.els.menuSound.addEventListener("click", function () {
+    var muted = Sound.toggleMute();
+    ui.updateMuteButton(muted);
+  });
+
+  ui.els.menuLog.addEventListener("click", function () {
+    Sound.click();
+    ui.closeModal("menu-modal");
+    ui.openModal("log-modal");
+  });
+
+  ui.els.menuTest.addEventListener("click", function () {
+    if (!isTestMode) return;
+    Sound.click();
+    ui.closeModal("menu-modal");
+    ui.openModal("test-modal");
+  });
+
+  ui.els.menuRestart.addEventListener("click", function () {
+    Sound.click();
+    ui.closeModal("menu-modal");
+    ui.openModal("restart-modal");
+  });
+
+  ui.els.btnConfirmRestart.addEventListener("click", function () {
+    Sound.click();
+    returnToSetup();
+  });
+
+  ui.els.btnPlayAgain.addEventListener("click", function () {
+    Sound.click();
+    if (lastSeatConfigs) startNewGame(lastSeatConfigs);
+    else returnToSetup();
+  });
+
+  ui.els.btnWinnerSetup.addEventListener("click", function () {
+    Sound.click();
+    returnToSetup();
+  });
+
+  // Keyboard convenience on desktop
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== " " && ev.key !== "Enter") return;
+    if (!state || isBusy || ui.isAnyModalOpen()) return;
+    var tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : "";
+    if (tag === "input" || tag === "select" || tag === "button" || tag === "textarea") return;
+    if (state.phase === "await_roll" && state.players[state.currentPlayerIndex].type === "human") {
+      ev.preventDefault();
+      performRoll();
+    }
+  });
+
+  // ---------- PWA Install Prompt + Service Worker (http/https ONLY) ----------
+  var deferredInstallPrompt = null;
+  var installBtn = document.getElementById("menu-install");
+
+  window.addEventListener("beforeinstallprompt", function (ev) {
+    ev.preventDefault();
+    deferredInstallPrompt = ev;
+    if (installBtn) {
+      installBtn.classList.remove("hidden");
+    }
+  });
+
+  if (installBtn) {
+    installBtn.addEventListener("click", function () {
+      if (!deferredInstallPrompt) return;
+      Sound.click();
+      ui.closeModal("menu-modal");
+      deferredInstallPrompt.prompt();
+      deferredInstallPrompt.userChoice.then(function () {
+        deferredInstallPrompt = null;
+        installBtn.classList.add("hidden");
+      }).catch(function () {
+        deferredInstallPrompt = null;
+      });
+    });
+  }
+
+  window.addEventListener("appinstalled", function () {
+    deferredInstallPrompt = null;
+    if (installBtn) {
+      installBtn.classList.add("hidden");
+    }
+  });
+
+  if (
+    "serviceWorker" in navigator &&
+    (window.location.protocol === "https:" || window.location.protocol === "http:")
+  ) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(function () {
+        // Ignore registration errors on restricted origins
+      });
+    });
+  }
+})();

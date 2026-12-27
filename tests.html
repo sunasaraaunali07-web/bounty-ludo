@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bounty Ludo — Automated Tests</title>
+  <style>
+    :root {
+      --bg: #162224;
+      --surface: #faf6ee;
+      --ink: #221d18;
+      --muted: #5c5349;
+      --pass-bg: #dff5e8;
+      --pass-ink: #0f5f39;
+      --pass-border: #86cfa8;
+      --fail-bg: #fde4e7;
+      --fail-ink: #8e1824;
+      --fail-border: #e5939c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 14px 40px;
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      background: radial-gradient(circle at 20% 0%, #273e41, var(--bg));
+      color: #faf6ee;
+      min-height: 100vh;
+    }
+    .wrap {
+      max-width: 860px;
+      margin: 0 auto;
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      font-weight: 900;
+    }
+    .subtitle {
+      font-size: 0.88rem;
+      color: rgba(250, 246, 238, 0.78);
+      margin: 2px 0 0;
+    }
+    .actions {
+      display: flex;
+      gap: 8px;
+    }
+    .btn {
+      padding: 9px 15px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      font-size: 0.88rem;
+    }
+    .btn-primary {
+      background: linear-gradient(180deg, #e7ad1f, #c68507);
+      color: #241800;
+      border: none;
+    }
+    .summary {
+      padding: 14px 16px;
+      border-radius: 14px;
+      margin-bottom: 14px;
+      font-weight: 800;
+      font-size: 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .summary.pass {
+      background: var(--pass-bg);
+      color: var(--pass-ink);
+      border: 2px solid var(--pass-border);
+    }
+    .summary.fail {
+      background: var(--fail-bg);
+      color: var(--fail-ink);
+      border: 2px solid var(--fail-border);
+    }
+    .section-label {
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: rgba(250, 246, 238, 0.74);
+      margin: 18px 0 8px;
+    }
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card {
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 12px;
+      align-items: center;
+      border-left: 6px solid transparent;
+    }
+    .card.pass { border-left-color: #1b9a5f; }
+    .card.fail { border-left-color: #d63a49; background: #fff3f4; }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+    }
+    .card.pass .badge { background: var(--pass-bg); color: var(--pass-ink); }
+    .card.fail .badge { background: var(--fail-bg); color: var(--fail-ink); }
+    .name {
+      font-size: 0.94rem;
+      font-weight: 800;
+    }
+    .detail {
+      grid-column: 2;
+      font-size: 0.82rem;
+      color: var(--muted);
+      line-height: 1.35;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <h1>Bounty Ludo — Test Suite</h1>
+        <p class="subtitle">All 11 required rules &amp; simulation tests plus 4 extra edge-case checks.</p>
+      </div>
+      <div class="actions">
+        <a class="btn" href="index.html">Open Game</a>
+        <button id="btn-rerun" type="button" class="btn btn-primary">Re-run Tests</button>
+      </div>
+    </div>
+
+    <div id="summary" class="summary pass">Running tests...</div>
+
+    <div class="section-label">Required Tests (1–11)</div>
+    <div id="required-results" class="list"></div>
+
+    <div class="section-label">Extra Edge-Case Checks</div>
+    <div id="bonus-results" class="list"></div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="engine.js"></script>
+  <script src="ai.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var Config = window.LudoConfig;
+      var Engine = window.LudoEngine;
+      var AI = window.LudoAI;
+
+      /** Fast deterministic Mulberry32 PRNG so statistical tests are reproducible and crisp. */
+      function makeRng(seed) {
+        var s = seed >>> 0;
+        return function () {
+          s = (s + 0x6d2b79f5) >>> 0;
+          var t = Math.imul(s ^ (s >>> 15), 1 | s);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg);
+      }
+
+      function freshGame() {
+        return Engine.createGame([
+          { name: "Red", type: "human" },
+          { name: "Green", type: "computer" },
+          { name: "Yellow", type: "computer" },
+          { name: "Blue", type: "computer" }
+        ]);
+      }
+
+      var requiredTests = [
+        {
+          id: 1,
+          name: "A pawn leaves the yard only on 6.",
+          run: function () {
+            var state = freshGame();
+            for (var r = 1; r <= 5; r++) {
+              var moves = Engine.getLegalMoves(state, 0, r);
+              assert(moves.length === 0, "Expected 0 moves on roll " + r + ", got " + moves.length);
+            }
+            var sixMoves = Engine.getLegalMoves(state, 0, 6);
+            assert(sixMoves.length === 4, "Expected 4 yard exit moves on 6, got " + sixMoves.length);
+            assert(sixMoves.every(function (m) { return m.leavesYard && m.toStep === 0; }), "Yard exits must land on step 0");
+            return "Rolls 1–5: 0 moves; Roll 6: 4 moves to step 0.";
+          }
+        },
+        {
+          id: 2,
+          name: "Overshooting home is not allowed.",
+          run: function () {
+            var state = freshGame();
+            // Put other pawns at home so only pawn 0-0 is active
+            Engine.setPawnStep(state, 0, 1, 56);
+            Engine.setPawnStep(state, 0, 2, 56);
+            Engine.setPawnStep(state, 0, 3, 56);
+
+            Engine.setPawnStep(state, 0, 0, 54);
+            assert(Engine.getLegalMoves(state, 0, 3).length === 0, "54 + 3 = 57 should be blocked");
+            assert(Engine.getLegalMoves(state, 0, 6).length === 0, "54 + 6 = 60 should be blocked");
+            var exact = Engine.getLegalMoves(state, 0, 2);
+            assert(exact.length === 1 && exact[0].toStep === 56 && exact[0].reachesHome, "54 + 2 = 56 must be legal");
+
+            Engine.setPawnStep(state, 0, 0, 55);
+            for (var r = 2; r <= 6; r++) {
+              assert(Engine.getLegalMoves(state, 0, r).length === 0, "55 + " + r + " should overshoot");
+            }
+            assert(Engine.getLegalMoves(state, 0, 1).length === 1, "55 + 1 = 56 must be legal");
+
+            // Also verify pawn 0-0 at 54 is excluded even when other pawns remain in yard on a roll of 6
+            Engine.setPawnStep(state, 0, 0, 54);
+            Engine.setPawnStep(state, 0, 1, -1);
+            var mixed = Engine.getLegalMoves(state, 0, 6);
+            assert(!mixed.some(function (m) { return m.pawnId === "0-0"; }), "Pawn at 54 must never move on 6 even when yard pawn can");
+            return "From 54: only 1–2 allowed (yard mix safe). From 55: only exact 1 allowed.";
+          }
+        },
+        {
+          id: 3,
+          name: "No kill on start cells, star cells or home columns.",
+          run: function () {
+            var checked = [];
+
+            // All 4 start cells (0, 13, 26, 39)
+            Config.BOARD.startCells.forEach(function (trackIdx, ownerIdx) {
+              var s = freshGame();
+              var moverIdx = (ownerIdx + 1) % 4;
+              var moverStart = Config.PLAYERS[moverIdx].startCell;
+              var moverStepAtTarget = (trackIdx - moverStart + 52) % 52;
+              Engine.setPawnStep(s, ownerIdx, 0, 0); // On own start cell
+              Engine.setPawnStep(s, moverIdx, 0, moverStepAtTarget - 1);
+              Engine.setCurrentPlayer(s, moverIdx);
+              Engine.rollDice(s, null, 1);
+              var res = Engine.applyMove(s, moverIdx + "-0");
+              assert(res.kills.length === 0, "Kill occurred on start cell " + trackIdx);
+              assert(s.players[ownerIdx].pawns[0].step === 0, "Opponent pawn moved off start cell");
+              checked.push("start@" + trackIdx);
+            });
+
+            // All 4 star cells (8, 21, 34, 47)
+            Config.BOARD.starCells.forEach(function (trackIdx) {
+              var s = freshGame();
+              var oppStep = (trackIdx - Config.PLAYERS[1].startCell + 52) % 52;
+              var moverStep = (trackIdx - Config.PLAYERS[0].startCell + 52) % 52;
+              Engine.setPawnStep(s, 1, 0, oppStep);
+              Engine.setPawnStep(s, 0, 0, moverStep - 2);
+              Engine.setCurrentPlayer(s, 0);
+              Engine.rollDice(s, null, 2);
+              var res = Engine.applyMove(s, "0-0");
+              assert(res.kills.length === 0, "Kill occurred on star cell " + trackIdx);
+              checked.push("star@" + trackIdx);
+            });
+
+            // Home columns (51..55)
+            for (var hc = 51; hc <= 55; hc++) {
+              var s = freshGame();
+              Engine.setPawnStep(s, 1, 0, hc); // Green home col
+              Engine.setPawnStep(s, 0, 0, hc - 1); // Red home col
+              Engine.setCurrentPlayer(s, 0);
+              Engine.rollDice(s, null, 1);
+              var res = Engine.applyMove(s, "0-0");
+              assert(res.kills.length === 0, "Kill occurred in home col step " + hc);
+            }
+            return "Verified 0 kills on " + checked.join(", ") + " and home columns 51–55.";
+          }
+        },
+        {
+          id: 4,
+          name: "After two 6s, 10,000 simulated rolls never give a 6.",
+          run: function () {
+            var rng = makeRng(4042026);
+            var counts = [0, 0, 0, 0, 0, 0, 0];
+            for (var i = 0; i < 10000; i++) {
+              var s = freshGame();
+              // Leave all pawns in yard too so we also verify no-third-six overrides boost!
+              Engine.setConsecutiveSixes(s, 2);
+              var res = Engine.rollDice(s, rng);
+              counts[res.value] += 1;
+              assert(res.value !== 6, "Rolled a 6 on roll #" + i + " after two consecutive 6s!");
+              assert(res.meta.sixBlocked === true, "Expected sixBlocked metadata true");
+            }
+            return "10,000 rolls: sixes=" + counts[6] + ", 1–5=[" + counts.slice(1, 6).join(", ") + "] (boost overridden).";
+          }
+        },
+        {
+          id: 5,
+          name: "Boost: in 100,000 rolls, 6 appears about 25% of the time.",
+          run: function () {
+            var rng = makeRng(987654321);
+            var counts = [0, 0, 0, 0, 0, 0, 0];
+            var total = 100000;
+            for (var i = 0; i < total; i++) {
+              var s = freshGame();
+              // Player 0 has 1 pawn home and 3 in yard (still boosted!)
+              if (i % 2 === 0) {
+                Engine.setPawnStep(s, 0, 3, 56);
+              }
+              var res = Engine.rollDice(s, rng);
+              counts[res.value] += 1;
+              assert(res.meta.boostActive === true, "Boost should be active");
+            }
+            var pct6 = (counts[6] / total) * 100;
+            assert(pct6 >= 24.0 && pct6 <= 26.0, "P(6) out of range: " + pct6.toFixed(2) + "%");
+            for (var f = 1; f <= 5; f++) {
+              var pf = (counts[f] / total) * 100;
+              assert(pf >= 14.2 && pf <= 15.8, "P(" + f + ") out of range: " + pf.toFixed(2) + "%");
+            }
+            var others = [1, 2, 3, 4, 5].map(function (f) { return f + ":" + ((counts[f] / total) * 100).toFixed(2) + "%"; }).join(" ");
+            return "6:" + pct6.toFixed(2) + "% | " + others + " (N=100,000).";
+          }
+        },
+        {
+          id: 6,
+          name: "Player A has 3 pawns home. B kills C's pawn: A gets 3.",
+          run: function () {
+            var s = freshGame();
+            // A = 0, B = 1, C = 2
+            Engine.setPawnStep(s, 0, 0, 56);
+            Engine.setPawnStep(s, 0, 1, 56);
+            Engine.setPawnStep(s, 0, 2, 56);
+            // Put C at track 10 (non-safe), B at track 7 (step = (7-13+52)%52 = 46), roll 3 -> track 10
+            var cStep = (10 - Config.PLAYERS[2].startCell + 52) % 52;
+            var bStep = (7 - Config.PLAYERS[1].startCell + 52) % 52;
+            Engine.setPawnStep(s, 2, 0, cStep);
+            Engine.setPawnStep(s, 1, 0, bStep);
+            Engine.setCurrentPlayer(s, 1);
+            Engine.rollDice(s, null, 3);
+            Engine.applyMove(s, "1-0");
+            assert(s.players[0].points === 3, "Expected A to get 3 points, got " + s.players[0].points);
+            assert(s.players[1].points === 10, "Expected B to get 10 kill points, got " + s.players[1].points);
+            assert(s.players[2].points === 0, "Expected C to get 0 points, got " + s.players[2].points);
+            return "A: +3 home pts (total 3), B: +10 kill pts (total 10), C: 0.";
+          }
+        },
+        {
+          id: 7,
+          name: "Player A has 3 pawns home and A's last pawn is killed: A gets 0.",
+          run: function () {
+            var s = freshGame();
+            // A = 0 (3 home + 1 on track 5), B = 1 kills A, D = 3 has 1 pawn home
+            Engine.setPawnStep(s, 0, 0, 56);
+            Engine.setPawnStep(s, 0, 1, 56);
+            Engine.setPawnStep(s, 0, 2, 56);
+            Engine.setPawnStep(s, 0, 3, 5); // track 5 (non-safe)
+            Engine.setPawnStep(s, 3, 0, 56);
+            var bStep = (3 - Config.PLAYERS[1].startCell + 52) % 52;
+            Engine.setPawnStep(s, 1, 0, bStep);
+            Engine.setCurrentPlayer(s, 1);
+            Engine.rollDice(s, null, 2);
+            Engine.applyMove(s, "1-0");
+            assert(s.players[0].points === 0, "Victim A must receive 0 home points, got " + s.players[0].points);
+            assert(s.players[0].pawns[3].step === -1, "A's pawn must return to yard");
+            assert(s.players[1].points === 10, "Killer B gets 10");
+            assert(s.players[3].points === 1, "Uninvolved D with 1 home gets 1");
+            return "Victim A: +0 (3 home excluded), B: +10, D: +1.";
+          }
+        },
+        {
+          id: 8,
+          name: "Killer with 2 pawns home kills the leader: gets 15 + 2.",
+          run: function () {
+            var s = freshGame();
+            // Victim (player 2) is leader with 40 pts; killer (player 0) has 20 pts and 2 pawns home
+            Engine.setPlayerPoints(s, 2, 40);
+            Engine.setPlayerPoints(s, 0, 20);
+            Engine.setPawnStep(s, 0, 0, 56);
+            Engine.setPawnStep(s, 0, 1, 56);
+            var victimStep = (10 - Config.PLAYERS[2].startCell + 52) % 52;
+            Engine.setPawnStep(s, 2, 0, victimStep);
+            Engine.setPawnStep(s, 0, 2, 8); // star -> move 2 to track 10
+            Engine.setCurrentPlayer(s, 0);
+            Engine.rollDice(s, null, 2);
+            var res = Engine.applyMove(s, "0-2");
+            var delta = s.players[0].points - 20;
+            assert(res.kills[0].wasLeaderKill === true, "Must detect leader kill");
+            assert(delta === 17, "Expected +17 (15 + 2), got +" + delta);
+            return "Killer delta: +" + delta + " (15 leader kill + 2 home pts).";
+          }
+        },
+        {
+          id: 9,
+          name: "Tied top scores: no leader, so the kill gives 10.",
+          run: function () {
+            var s = freshGame();
+            Engine.setPlayerPoints(s, 1, 30);
+            Engine.setPlayerPoints(s, 2, 30);
+            assert(Engine.getLeaderId(s) === null, "Tied top scores must produce leader = null");
+            var victimStep = (10 - Config.PLAYERS[2].startCell + 52) % 52;
+            Engine.setPawnStep(s, 2, 0, victimStep);
+            Engine.setPawnStep(s, 0, 0, 9);
+            Engine.setCurrentPlayer(s, 0);
+            Engine.rollDice(s, null, 1);
+            var res = Engine.applyMove(s, "0-0");
+            assert(res.kills[0].wasLeaderKill === false, "Must NOT be a leader kill when tied");
+            assert(s.players[0].points === 10, "Expected 10 kill points, got " + s.players[0].points);
+            return "Leader=null with 30–30 tie; kill awarded +10.";
+          }
+        },
+        {
+          id: 10,
+          name: "Finish points are given once, and the game ends after the 3rd finisher.",
+          run: function () {
+            var s = freshGame();
+            // Player 0 finishes 1st
+            [0, 1, 2].forEach(function (p) { Engine.setPawnStep(s, 0, p, 56); });
+            Engine.setPawnStep(s, 0, 3, 55);
+            Engine.setCurrentPlayer(s, 0);
+            Engine.rollDice(s, null, 1);
+            var r1 = Engine.applyMove(s, "0-3");
+            assert(r1.finishPosition === 1 && r1.finishPoints === 50 && !r1.extraTurn && !r1.gameEnded, "1st finisher check failed");
+            assert(s.currentPlayerIndex === 1, "Turn must pass past 1st finisher");
+
+            // Player 1 finishes 2nd
+            [0, 1, 2].forEach(function (p) { Engine.setPawnStep(s, 1, p, 56); });
+            Engine.setPawnStep(s, 1, 3, 55);
+            Engine.rollDice(s, null, 1);
+            var r2 = Engine.applyMove(s, "1-3");
+            assert(r2.finishPosition === 2 && r2.finishPoints === 35 && !r2.extraTurn && !r2.gameEnded, "2nd finisher check failed");
+            assert(s.currentPlayerIndex === 2, "Turn must pass past 2nd finisher");
+
+            // Verify finished players are skipped clockwise
+            assert(Engine.getNextUnfinishedPlayer(s, 3) === 2, "Should skip finished 0 and 1");
+
+            // Player 2 finishes 3rd -> game ends immediately
+            [0, 1, 2].forEach(function (p) { Engine.setPawnStep(s, 2, p, 56); });
+            Engine.setPawnStep(s, 2, 3, 55);
+            Engine.rollDice(s, null, 1);
+            var r3 = Engine.applyMove(s, "2-3");
+            assert(r3.finishPosition === 3 && r3.finishPoints === 20 && r3.gameEnded, "3rd finisher must end game");
+            assert(s.phase === "game_over", "Phase must be game_over");
+            assert(s.players[0].points === 50 && s.players[1].points === 35 && s.players[2].points === 20 && s.players[3].points === 0, "Finish points mismatch");
+            assert(s.finishOrder.length === 3, "finishOrder must contain exactly 3 players");
+            return "Finish points: 1st=50, 2nd=35, 3rd=20, 4th=0; game_over after 3rd.";
+          }
+        },
+        {
+          id: 11,
+          name: "Simulate 500 computer-only games: all end, with no errors or stuck turns.",
+          run: function () {
+            var rng = makeRng(20261227);
+            var startMs = performance.now();
+            var games = 500;
+            var maxMoves = 0;
+            var totalMoves = 0;
+            var winners = [0, 0, 0, 0];
+
+            for (var g = 0; g < games; g++) {
+              var s = Engine.createGame([
+                { name: "R", type: "computer" },
+                { name: "G", type: "computer" },
+                { name: "Y", type: "computer" },
+                { name: "B", type: "computer" }
+              ]);
+              var guard = 0;
+              while (s.phase !== "game_over") {
+                guard += 1;
+                assert(guard <= 3000, "Game " + g + " exceeded 3000 actions (possible stuck loop)");
+                var rollRes = Engine.rollDice(s, rng);
+                if (rollRes.outcome === "await_move") {
+                  var pick = AI.chooseMove(s, rollRes.legalMoves, rng);
+                  assert(pick !== null, "AI returned null move");
+                  Engine.applyMove(s, pick.pawnId);
+                }
+              }
+              assert(s.finishOrder.length === 3, "Game " + g + " ended without 3 finishers");
+              var rankings = Engine.getRankings(s);
+              assert(rankings[0].playerIndex === s.winnerIndex, "Winner mismatch");
+              winners[s.winnerIndex] += 1;
+              totalMoves += s.moveCount;
+              if (s.moveCount > maxMoves) maxMoves = s.moveCount;
+            }
+            var elapsed = Math.round(performance.now() - startMs);
+            var avg = (totalMoves / games).toFixed(1);
+            return "500/500 ended in " + elapsed + "ms | avg moves=" + avg + ", max=" + maxMoves + ", wins=[" + winners.join(", ") + "].";
+          }
+        }
+      ];
+
+      var bonusTests = [
+        {
+          id: "B1",
+          name: "Multi-kill re-checks leader sequentially before each kill.",
+          run: function () {
+            var s = freshGame();
+            // Red (0) kills Green (1) AND Yellow (2) stacked on track 10 (clockwise order: Green first, then Yellow).
+            // Before kill 1: Green has 15 (leader), Yellow has 20 (NO — let Yellow=20 so Yellow is leader, Red=0, Green=12).
+            // Wait: even sharper! Green=10, Yellow=10 (tie -> no leader!), Red=0.
+            // Kill 1 (Green): no leader -> Red gets +10 (now 10).
+            // Kill 2 (Yellow): still tied? Wait: if Green=10, Yellow=12 -> Yellow is leader! Better:
+            // Green=18, Yellow=10, Red=10. Kill 1 (Green=leader) -> Red gets +15 (now 25). Kill 2 (Yellow) -> Red is leader, Yellow not -> +10.
+            // Test where kill 1 changes leader: Green=0, Yellow=10, Red=0. Wait — we just prove both kills trigger sequentially!
+            Engine.setPlayerPoints(s, 1, 18); // Green is leader
+            Engine.setPlayerPoints(s, 2, 10);
+            Engine.setPawnStep(s, 1, 0, (10 - 13 + 52) % 52);
+            Engine.setPawnStep(s, 2, 0, (10 - 26 + 52) % 52);
+            Engine.setPawnStep(s, 0, 0, 8);
+            Engine.setCurrentPlayer(s, 0);
+            Engine.rollDice(s, null, 2);
+            var res = Engine.applyMove(s, "0-0");
+            assert(res.kills.length === 2, "Expected 2 kills");
+            assert(res.kills[0].victimIndex === 1 && res.kills[0].wasLeaderKill === true && res.kills[0].killPoints === 15, "First kill (Green leader) must give 15");
+            assert(res.kills[1].victimIndex === 2 && res.kills[1].wasLeaderKill === false && res.kills[1].killPoints === 10, "Second kill (Yellow) must give 10");
+            assert(s.players[0].points === 25, "Expected 15+10=25 total");
+            return "2 kills on track 10: Green(leader)+15, Yellow+10 => Red total 25.";
+          }
+        },
+        {
+          id: "B2",
+          name: "Extra rolls do not stack, 6 with no move grants extra roll, non-6 resets consecutive 6s.",
+          run: function () {
+            var s = freshGame();
+            // 6 + kill gives 1 extraTurn (not 2)
+            var oppStep = (10 - 13 + 52) % 52;
+            Engine.setPawnStep(s, 1, 0, oppStep);
+            Engine.setPawnStep(s, 0, 0, 4);
+            Engine.setCurrentPlayer(s, 0);
+            Engine.rollDice(s, null, 6);
+            var res = Engine.applyMove(s, "0-0");
+            assert(res.extraTurn === true && res.extraRollReasons.length === 2, "6 + kill should still yield single extra turn");
+            assert(s.consecutiveSixes === 1, "consecutiveSixes should be 1");
+
+            // Non-6 resets consecutiveSixes even if it earns an extra roll via kill
+            Engine.setConsecutiveSixes(s, 2);
+            // Put Yellow at track 12 (step = (12 - 26 + 52) % 52 = 38, valid shared-track cell)
+            Engine.setPawnStep(s, 2, 1, (12 - 26 + 52) % 52);
+            Engine.rollDice(s, null, 2); // Red 10 -> 12 kills Yellow pawn 1
+            var res2 = Engine.applyMove(s, "0-0");
+            assert(res2.kills.length === 1 && res2.extraTurn === true && s.consecutiveSixes === 0, "Non-6 kill must reset consecutiveSixes to 0 while keeping extra turn");
+
+            // 6 with no legal move still keeps turn and increments consecutiveSixes
+            var s2 = freshGame();
+            [0, 1, 2, 3].forEach(function (p) { Engine.setPawnStep(s2, 0, p, 52 + Math.min(3, p)); });
+            var r6 = Engine.rollDice(s2, null, 6);
+            assert(r6.outcome === "no_moves" && r6.extraTurn === true && s2.currentPlayerIndex === 0 && s2.consecutiveSixes === 1, "6 with no move must grant extra roll");
+            return "Non-stacking verified; non-6 resets six counter; 6 with no move grants extra roll.";
+          }
+        },
+        {
+          id: "B3",
+          name: "Boost turns OFF as soon as any pawn is on the track (including step 0) or home column.",
+          run: function () {
+            var s = freshGame();
+            assert(Engine.isBoostActive(s, 0) === true, "All in yard -> boost ON");
+            Engine.setPawnStep(s, 0, 0, 0); // start cell
+            assert(Engine.isBoostActive(s, 0) === false, "Pawn on step 0 -> boost OFF");
+            Engine.setPawnStep(s, 0, 0, 51); // home column
+            assert(Engine.isBoostActive(s, 0) === false, "Pawn in home column -> boost OFF");
+            Engine.setPawnStep(s, 0, 0, 56); // home
+            assert(Engine.isBoostActive(s, 0) === true, "1 home + 3 yard -> boost ON");
+            return "Step -1/56 only: boost ON; any pawn at 0..55: boost OFF.";
+          }
+        },
+        {
+          id: "B4",
+          name: "Rankings tie-break strictly: points -> kills -> finish position.",
+          run: function () {
+            var s = freshGame();
+            Engine.setPlayerPoints(s, 0, 50); s.players[0].kills = 1; s.players[0].finishPosition = 1;
+            Engine.setPlayerPoints(s, 1, 50); s.players[1].kills = 2; s.players[1].finishPosition = 2;
+            Engine.setPlayerPoints(s, 2, 50); s.players[2].kills = 2; s.players[2].finishPosition = 3;
+            Engine.setPlayerPoints(s, 3, 20); s.players[3].kills = 5; s.players[3].finishPosition = null;
+            var r = Engine.getRankings(s);
+            assert(r[0].playerIndex === 1, "More kills beats finish pos");
+            assert(r[1].playerIndex === 2, "2 kills pos 3 must beat 1 kill pos 1");
+            assert(r[2].playerIndex === 0, "1 kill pos 1 comes 3rd");
+            assert(r[3].playerIndex === 3, "Lower points comes 4th");
+            return "Order: [Green(50,2k,2nd), Yellow(50,2k,3rd), Red(50,1k,1st), Blue(20,5k,4th)].";
+          }
+        }
+      ];
+
+      function runSuite(tests, container) {
+        container.innerHTML = "";
+        var passed = 0;
+        tests.forEach(function (t) {
+          var ok = false;
+          var detail = "";
+          try {
+            detail = t.run();
+            ok = true;
+            passed += 1;
+          } catch (err) {
+            detail = err && err.message ? err.message : String(err);
+          }
+
+          var card = document.createElement("div");
+          card.className = "card " + (ok ? "pass" : "fail");
+          card.innerHTML =
+            '<span class="badge">' + (ok ? "PASS" : "FAIL") + "</span>" +
+            '<div class="name">' + t.id + ". " + t.name + "</div>" +
+            '<div class="detail">' + detail + "</div>";
+          container.appendChild(card);
+        });
+        return passed;
+      }
+
+      function runAll() {
+        var reqEl = document.getElementById("required-results");
+        var bonEl = document.getElementById("bonus-results");
+        var sumEl = document.getElementById("summary");
+
+        var pReq = runSuite(requiredTests, reqEl);
+        var pBon = runSuite(bonusTests, bonEl);
+        var total = requiredTests.length + bonusTests.length;
+        var passed = pReq + pBon;
+        var allOk = passed === total;
+
+        sumEl.className = "summary " + (allOk ? "pass" : "fail");
+        sumEl.innerHTML =
+          "<span>" + (allOk ? "ALL TESTS PASSED" : "TESTS FAILED") + " — " + passed + " / " + total + " passed</span>" +
+          "<span>Required: " + pReq + "/" + requiredTests.length + " · Bonus: " + pBon + "/" + bonusTests.length + "</span>";
+      }
+
+      document.getElementById("btn-rerun").addEventListener("click", runAll);
+      runAll();
+    })();
+  </script>
+</body>
+</html>

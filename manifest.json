@@ -1,0 +1,31 @@
+{
+  "name": "Bounty Ludo",
+  "short_name": "Bounty Ludo",
+  "description": "Play Bounty Ludo offline or pass-and-play with friends. Points, leader bounty kills, and fair dice.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#0a35a8",
+  "background_color": "#0a35a8",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
