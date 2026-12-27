@@ -392,11 +392,11 @@
       });
     }
 
-    function applyPawnTransform(pawnId, x, y, scale, durationMs) {
+    function applyPawnTransform(pawnId, x, y, scale, durationMs, easing) {
       var node = pawnNodes[pawnId];
       if (!node) return;
       if (durationMs && durationMs > 0) {
-        node.style.transition = "transform " + durationMs + "ms cubic-bezier(0.22, 0.9, 0.34, 1.12)";
+        node.style.transition = "transform " + durationMs + "ms " + (easing || "cubic-bezier(0.22, 0.85, 0.32, 1)");
       } else {
         node.style.transition = "none";
       }
@@ -483,15 +483,15 @@
       });
     }
 
-    function movePawnToStep(pawnId, playerIndex, pawnIndex, step, durationMs, arcBump) {
+    function movePawnToStep(pawnId, playerIndex, pawnIndex, step, durationMs, arcBump, easing) {
       var node = pawnNodes[pawnId];
       if (!node) return;
       pawnLayer.appendChild(node);
       var pt = getStepPoint(playerIndex, step, pawnIndex);
-      var baseY = step === BOARD.yardStep ? pt.y + 14 : pt.y;
-      var yOffset = arcBump ? -24 : 0;
-      var scale = step === BOARD.homeStep ? 0.66 : arcBump ? 1.12 : 1;
-      applyPawnTransform(pawnId, pt.x, baseY + yOffset, scale, durationMs || 0);
+      var baseY = step === BOARD.yardStep ? pt.y + 16 : pt.y;
+      var yOffset = arcBump ? -18 : 0;
+      var scale = step === BOARD.homeStep ? 0.66 : arcBump ? 1.08 : 1;
+      applyPawnTransform(pawnId, pt.x, baseY + yOffset, scale, durationMs || 0, easing);
     }
 
     function pulseRing(playerIndex, step, pawnIndex, color) {

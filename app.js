@@ -398,25 +398,25 @@
       });
     } else {
       moveResult.pathSteps.forEach(function (step, idx) {
-        var riseMs = Math.round(TIMINGS.stepHopMs * 0.56);
+        var riseMs = Math.round(TIMINGS.stepHopMs * 0.5);
         var fallMs = TIMINGS.stepHopMs - riseMs;
         chain = chain.then(function (alive) {
           if (!alive) return false;
           Sound.hop(idx);
-          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, riseMs, true);
+          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, riseMs, true, "cubic-bezier(0.25, 0.75, 0.45, 1)");
           return wait(riseMs, mySession);
         }).then(function (alive) {
           if (!alive) return false;
-          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, fallMs, false);
+          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, fallMs, false, "cubic-bezier(0.35, 0, 0.65, 1)");
           return wait(fallMs, mySession);
         });
       });
     }
 
-    // Pause ~300ms after landing before triggering kill effect or advancing to next turn
+    // Crisp beat after landing before kill effect or next turn
     chain = chain.then(function (alive) {
       if (!alive || !state) return false;
-      return wait(TIMINGS.landPauseMs || 300, mySession);
+      return wait(TIMINGS.landPauseMs || 150, mySession);
     });
 
     chain.then(function (alive) {
@@ -431,7 +431,7 @@
 
         board.playKillBurst(moveResult.targetTrackIndex, anyLeader);
         moveResult.kills.forEach(function (k) {
-          board.movePawnToStep(k.victimPawnId, k.victimIndex, k.victimPawnIndex, BOARD.yardStep, TIMINGS.killReturnMs, false);
+          board.movePawnToStep(k.victimPawnId, k.victimIndex, k.victimPawnIndex, BOARD.yardStep, TIMINGS.killReturnMs, false, "cubic-bezier(0.22, 0.85, 0.3, 1)");
         });
       } else if (moveResult.reachesHome) {
         Sound.home();
@@ -453,8 +453,9 @@
       showFlyingScorePopups(moveResult);
       logMoveOutcome(moveResult);
 
+      // Unlock smoothly right after the victim lands back in its yard (popup finishes fading on top)
       var afterDelay = moveResult.kills.length > 0
-        ? Math.max(TIMINGS.killReturnMs + 80, TIMINGS.killPopupDurationMs || 1500)
+        ? TIMINGS.killReturnMs + 60
         : moveResult.justFinished
           ? TIMINGS.finishPauseMs
           : moveResult.extraTurn

@@ -412,6 +412,7 @@ select:focus-visible,
 /* ---------- Pawn Interactions & Lifted Movable Bounce ---------- */
 .pawn-token {
   cursor: default;
+  will-change: transform;
 }
 
 .pawn-token .pawn-halo {

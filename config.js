@@ -117,22 +117,22 @@
 
     /** Animation and pacing durations in milliseconds. */
     TIMINGS: {
-      diceRollMs: 420,
-      diceTickMs: 60,
-      stepHopMs: 250,          // ~250ms per cell (roll of 6 takes ~1.5s)
-      landPauseMs: 300,        // pause after landing before kill effect / next turn
-      yardExitMs: 280,
-      killReturnMs: 800,       // visible return trip of killed pawn back to yard
-      killPopupDurationMs: 1500,
-      autoPlayDelayMs: 280,
-      aiThinkMs: 360,
-      aiPostMoveMs: 200,
-      popupDurationMs: 1200,
-      popupStaggerMs: 140,
-      noMovePauseMs: 460,
-      extraRollNoticeMs: 300,
-      finishPauseMs: 520,
-      winScreenDelayMs: 700
+      diceRollMs: 380,
+      diceTickMs: 55,
+      stepHopMs: 165,          // sweet spot: brisk & readable (~1s for a roll of 6)
+      landPauseMs: 150,        // crisp beat after landing before kill / next turn
+      yardExitMs: 220,
+      killReturnMs: 500,       // smooth visible return trip to yard
+      killPopupDurationMs: 1400,
+      autoPlayDelayMs: 240,
+      aiThinkMs: 300,
+      aiPostMoveMs: 150,
+      popupDurationMs: 1150,
+      popupStaggerMs: 120,
+      noMovePauseMs: 380,
+      extraRollNoticeMs: 240,
+      finishPauseMs: 440,
+      winScreenDelayMs: 650
     },
 
     /**
