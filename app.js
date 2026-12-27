@@ -397,18 +397,13 @@
         return wait(80, mySession);
       });
     } else {
+      // Single continuous smooth glide per cell (zero mid-cell timer stutter!)
       moveResult.pathSteps.forEach(function (step, idx) {
-        var riseMs = Math.round(TIMINGS.stepHopMs * 0.5);
-        var fallMs = TIMINGS.stepHopMs - riseMs;
         chain = chain.then(function (alive) {
           if (!alive) return false;
           Sound.hop(idx);
-          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, riseMs, true, "cubic-bezier(0.25, 0.75, 0.45, 1)");
-          return wait(riseMs, mySession);
-        }).then(function (alive) {
-          if (!alive) return false;
-          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, fallMs, false, "cubic-bezier(0.35, 0, 0.65, 1)");
-          return wait(fallMs, mySession);
+          board.movePawnToStep(pawnId, playerIndex, moveResult.pawnIndex, step, TIMINGS.stepHopMs, false, "cubic-bezier(0.22, 0.88, 0.32, 1)");
+          return wait(TIMINGS.stepHopMs, mySession);
         });
       });
     }
@@ -416,7 +411,7 @@
     // Crisp beat after landing before kill effect or next turn
     chain = chain.then(function (alive) {
       if (!alive || !state) return false;
-      return wait(TIMINGS.landPauseMs || 150, mySession);
+      return wait(TIMINGS.landPauseMs || 80, mySession);
     });
 
     chain.then(function (alive) {

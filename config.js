@@ -134,22 +134,22 @@
 
     /** Animation and pacing durations in milliseconds. */
     TIMINGS: {
-      diceRollMs: 380,
-      diceTickMs: 55,
-      stepHopMs: 165,          // sweet spot: brisk & readable (~1s for a roll of 6)
-      landPauseMs: 150,        // crisp beat after landing before kill / next turn
-      yardExitMs: 220,
-      killReturnMs: 500,       // smooth visible return trip to yard
+      diceRollMs: 320,
+      diceTickMs: 50,
+      stepHopMs: 120,          // silky-smooth, crisp (~0.72s for a roll of 6)
+      landPauseMs: 80,         // snappy landing beat before kill / next turn
+      yardExitMs: 185,
+      killReturnMs: 360,       // crisp visible return trip to yard
       killPopupDurationMs: 1400,
-      autoPlayDelayMs: 240,
-      aiThinkMs: 300,
-      aiPostMoveMs: 150,
-      popupDurationMs: 1150,
-      popupStaggerMs: 120,
-      noMovePauseMs: 380,
-      extraRollNoticeMs: 240,
-      finishPauseMs: 440,
-      winScreenDelayMs: 650
+      autoPlayDelayMs: 180,
+      aiThinkMs: 240,
+      aiPostMoveMs: 100,
+      popupDurationMs: 1100,
+      popupStaggerMs: 110,
+      noMovePauseMs: 320,
+      extraRollNoticeMs: 160,
+      finishPauseMs: 380,
+      winScreenDelayMs: 600
     },
 
     /**
