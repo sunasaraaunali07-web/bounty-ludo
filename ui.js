@@ -62,12 +62,12 @@
       "<li><strong>Extra roll (non-stacking):</strong> for a 6, a kill, or reaching home. A 6 grants an extra roll even with no legal move.</li>" +
       "<li>If only 1 legal move exists, it plays automatically.</li>" +
       "</ul>" +
-      "<h3>Dice Odds</h3>" +
+      "<h3>Dice Odds (Fair for Everyone)</h3>" +
       "<ul>" +
       "<li>Normally 1–6 each have probability 1/6.</li>" +
-      "<li><strong>Boost:</strong> with ≥1 pawn in yard and 0 on track/home column, 6 is <strong>" + boostSixPct + "%</strong> and 1–5 are <strong>" + boostOtherPct + "%</strong> each.</li>" +
+      "<li><strong>Start boost:</strong> with ≥1 pawn in yard and 0 on track/home column, 6 is <strong>" + boostSixPct + "%</strong> (jumps to 50% after 5 dry rolls, guaranteed after 7).</li>" +
+      "<li><strong>Yard help:</strong> if you have 1+ pawn out and still ≥1 in yard, long dry spells bump 6 odds to 30% (6 dry), 50% (9 dry), and guaranteed (12 dry). Resets on every 6.</li>" +
       "<li><strong>No third six:</strong> after two 6s in a row, the next roll is 1–5 only (equally likely). Any non-6 resets the count.</li>" +
-      "<li>Same odds apply equally to humans and AI.</li>" +
       "</ul>" +
       "<h3>Scoring &amp; Leader</h3>" +
       "<ul>" +
@@ -373,10 +373,12 @@
           dieBtn.setAttribute("aria-label", canRoll ? "Roll dice for " + player.name : player.name + " dice");
 
           var sixBlocked = Engine.isSixBlocked(state);
-          var boostActive = !sixBlocked && Engine.isBoostActive(state, idx);
+          var odds = Engine.getDiceOdds(state, idx);
+          var sixPct = Math.round(odds[5] * 100);
+          var boostActive = !sixBlocked && odds[5] > (1 / 6) + 0.005;
           var metaHtml = "";
           if (boostActive) {
-            metaHtml += '<span class="tag-mini is-boost">6:' + Math.round(DICE.boostSixProb * 100) + "%</span>";
+            metaHtml += '<span class="tag-mini is-boost">6:' + sixPct + "%</span>";
           }
           if (state.consecutiveSixes > 0 || sixBlocked) {
             metaHtml +=

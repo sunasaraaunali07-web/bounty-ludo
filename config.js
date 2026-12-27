@@ -22,7 +22,7 @@
       finish: [50, 35, 20, 0]
     },
 
-    /** Dice probability rules. */
+    /** Dice probability rules (identical for humans and AI). */
     DICE: {
       sides: 6,
       /** Normal fair odds: each face 1-6 is 1/6. */
@@ -31,7 +31,24 @@
       boostSixProb: 0.25,
       boostOtherProb: 0.15,
       /** After this many consecutive 6s in one turn, next roll is 1-5 equally likely. */
-      maxConsecutiveSixes: 2
+      maxConsecutiveSixes: 2,
+      /**
+       * Anti-dry-spell pity ladder when player has >= 1 pawn in yard and 0 active on track/home column.
+       * Prevents anyone sitting locked out in their yard for 10+ turns.
+       */
+      stuckPity: [
+        { minDryRolls: 7, sixProb: 1.0 },
+        { minDryRolls: 5, sixProb: 0.5 }
+      ],
+      /**
+       * Gentle anti-dry-spell pity ladder when player already has 1+ pawn active,
+       * but still has >= 1 pawn waiting in the yard.
+       */
+      yardPity: [
+        { minDryRolls: 12, sixProb: 1.0 },
+        { minDryRolls: 9,  sixProb: 0.5 },
+        { minDryRolls: 6,  sixProb: 0.3 }
+      ]
     },
 
     /** Standard 15x15 Ludo board geometry constants. */

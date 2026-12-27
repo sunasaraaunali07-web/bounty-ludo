@@ -106,6 +106,7 @@
         testAdjustment: 0,
         finishPosition: null,
         finished: false,
+        rollsWithoutSix: 0,
         pawns: pawns
       };
     });
@@ -144,19 +145,61 @@
     return state.consecutiveSixes >= DICE.maxConsecutiveSixes;
   }
 
+  function makeSixWeightedProbs(sixProb) {
+    if (sixProb >= 1) {
+      return [0, 0, 0, 0, 0, 1];
+    }
+    var other = (1 - sixProb) / 5;
+    return [other, other, other, other, other, sixProb];
+  }
+
+  function lookupPitySixProb(ladder, dryRolls) {
+    if (!ladder) return null;
+    for (var i = 0; i < ladder.length; i++) {
+      if (dryRolls >= ladder[i].minDryRolls) {
+        return ladder[i].sixProb;
+      }
+    }
+    return null;
+  }
+
   /**
    * Return the exact probability array [P(1), P(2), P(3), P(4), P(5), P(6)]
    * for the specified player's next roll in the current state.
-   * No-third-six takes priority over boost.
+   * Priority:
+   *   1. No-third-six (strictly 1-5 equally likely).
+   *   2. Stuck in yard (0 active on track/home col): 25% base boost + stuck pity ladder.
+   *   3. Yard pawn still waiting (1+ active): fair 1/6 + gentle yard pity ladder.
+   *   4. All pawns out of yard: pure fair 1/6.
    */
   function getDiceOdds(state, playerIndex) {
     if (isSixBlocked(state)) {
       return [0.2, 0.2, 0.2, 0.2, 0.2, 0];
     }
-    if (isBoostActive(state, playerIndex)) {
+    var player = state.players[playerIndex];
+    if (!player) {
+      return DICE.normalProbs.slice();
+    }
+    var hasYard = countPawnsInYard(player) >= 1;
+    var hasActive = countActivePawns(player) > 0;
+    var dry = player.rollsWithoutSix || 0;
+
+    if (hasYard && !hasActive) {
+      var stuckProb = lookupPitySixProb(DICE.stuckPity, dry);
+      if (stuckProb !== null) {
+        return makeSixWeightedProbs(stuckProb);
+      }
       var o = DICE.boostOtherProb;
       return [o, o, o, o, o, DICE.boostSixProb];
     }
+
+    if (hasYard && hasActive) {
+      var yardProb = lookupPitySixProb(DICE.yardPity, dry);
+      if (yardProb !== null) {
+        return makeSixWeightedProbs(yardProb);
+      }
+    }
+
     return DICE.normalProbs.slice();
   }
 
@@ -295,10 +338,17 @@
     }
 
     var prevSixes = state.consecutiveSixes;
+    var rollerPlayer = state.players[playerIndex];
     if (value === DICE.sides) {
       state.consecutiveSixes = prevSixes + 1;
+      if (rollerPlayer) rollerPlayer.rollsWithoutSix = 0;
     } else {
       state.consecutiveSixes = 0;
+      if (rollerPlayer) {
+        rollerPlayer.rollsWithoutSix = countPawnsInYard(rollerPlayer) >= 1
+          ? (rollerPlayer.rollsWithoutSix || 0) + 1
+          : 0;
+      }
     }
 
     var legalMoves = getLegalMoves(state, playerIndex, value);
@@ -647,6 +697,7 @@
         testAdjustment: p.testAdjustment,
         finishPosition: p.finishPosition,
         finished: p.finished,
+        rollsWithoutSix: p.rollsWithoutSix || 0,
         pawns: pawns
       };
     }

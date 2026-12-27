@@ -678,6 +678,41 @@
             assert(s1.players[0].kills === 5 && rx5.sound.indexOf("kill1.mp3") !== -1, "5th kill at step 5 must play kill1");
             return "1st kill @45 -> kill4.mp4 | 5th kill @5 -> kill1.mp3.";
           }
+        },
+        {
+          id: "D1",
+          name: "Stuck-in-yard anti-dry-spell boost escalates cleanly and resets on 6.",
+          run: function () {
+            var s = freshGame();
+            assert(Math.abs(Engine.getDiceOdds(s, 0)[5] - 0.25) < 1e-9, "0 dry -> 25%");
+            s.players[0].rollsWithoutSix = 5;
+            assert(Math.abs(Engine.getDiceOdds(s, 0)[5] - 0.5) < 1e-9, "5 dry -> 50%");
+            s.players[0].rollsWithoutSix = 7;
+            assert(Math.abs(Engine.getDiceOdds(s, 0)[5] - 1.0) < 1e-9, "7 dry -> 100%");
+            var forcedRes = Engine.rollDice(s, makeRng(1));
+            assert(forcedRes.value === 6 && s.players[0].rollsWithoutSix === 0, "Guaranteed 6 must fire and reset counter");
+            return "0 dry:25% -> 5 dry:50% -> 7 dry:100% -> rolls 6 & resets to 0.";
+          }
+        },
+        {
+          id: "D2",
+          name: "Partial-yard anti-dry-spell help boosts 6 odds only when a pawn remains in yard.",
+          run: function () {
+            var s = freshGame();
+            Engine.setPawnStep(s, 0, 0, 5); // 1 pawn active, 3 still in yard
+            assert(Math.abs(Engine.getDiceOdds(s, 0)[5] - 1 / 6) < 1e-9, "0 dry -> fair 1/6");
+            s.players[0].rollsWithoutSix = 6;
+            assert(Math.abs(Engine.getDiceOdds(s, 0)[5] - 0.3) < 1e-9, "6 dry -> 30%");
+            s.players[0].rollsWithoutSix = 9;
+            assert(Math.abs(Engine.getDiceOdds(s, 0)[5] - 0.5) < 1e-9, "9 dry -> 50%");
+            s.players[0].rollsWithoutSix = 12;
+            assert(Math.abs(Engine.getDiceOdds(s, 0)[5] - 1.0) < 1e-9, "12 dry -> 100%");
+
+            // All 4 pawns out of yard -> stays strictly fair 1/6 even with high counter
+            [0, 1, 2, 3].forEach(function (p) { Engine.setPawnStep(s, 0, p, 10 + p); });
+            assert(Math.abs(Engine.getDiceOdds(s, 0)[5] - 1 / 6) < 1e-9, "0 in yard must always stay fair 1/6");
+            return "Yard help: 0:16.7% -> 6:30% -> 9:50% -> 12:100% | 0 in yard: fair 16.7%.";
+          }
         }
       ];
 
