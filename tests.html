@@ -143,7 +143,7 @@
     <div class="header">
       <div>
         <h1>Bounty Ludo — Test Suite</h1>
-        <p class="subtitle">All 11 required rules &amp; simulation tests plus 4 extra edge-case checks.</p>
+        <p class="subtitle">All 11 required rules &amp; simulation tests plus 14 edge-case, dice, home-income &amp; save/resume checks.</p>
       </div>
       <div class="actions">
         <a class="btn" href="index.html">Open Game</a>
@@ -340,7 +340,7 @@
         },
         {
           id: 6,
-          name: "Player A has 3 pawns home. B kills C's pawn: A gets 3.",
+          name: "Player A has 3 pawns home. B kills C's pawn: A gets 4.",
           run: function () {
             var s = freshGame();
             // A = 0, B = 1, C = 2
@@ -355,10 +355,10 @@
             Engine.setCurrentPlayer(s, 1);
             Engine.rollDice(s, null, 3);
             Engine.applyMove(s, "1-0");
-            assert(s.players[0].points === 3, "Expected A to get 3 points, got " + s.players[0].points);
+            assert(s.players[0].points === 4 && s.players[0].homePoints === 4, "Expected A to get 4 home points, got " + s.players[0].points);
             assert(s.players[1].points === 10, "Expected B to get 10 kill points, got " + s.players[1].points);
             assert(s.players[2].points === 0, "Expected C to get 0 points, got " + s.players[2].points);
-            return "A: +3 home pts (total 3), B: +10 kill pts (total 10), C: 0.";
+            return "A: +4 home pts (total 4), B: +10 kill pts (total 10), C: 0.";
           }
         },
         {
@@ -380,13 +380,13 @@
             assert(s.players[0].points === 0, "Victim A must receive 0 home points, got " + s.players[0].points);
             assert(s.players[0].pawns[3].step === -1, "A's pawn must return to yard");
             assert(s.players[1].points === 10, "Killer B gets 10");
-            assert(s.players[3].points === 1, "Uninvolved D with 1 home gets 1");
-            return "Victim A: +0 (3 home excluded), B: +10, D: +1.";
+            assert(s.players[3].points === 2 && s.players[3].homePoints === 2, "Uninvolved D with 1 home gets 2, got " + s.players[3].points);
+            return "Victim A: +0 (3 home excluded), B: +10, D: +2.";
           }
         },
         {
           id: 8,
-          name: "Killer with 2 pawns home kills the leader: gets 15 + 2.",
+          name: "Killer with 2 pawns home kills the leader: gets 15 + 3.",
           run: function () {
             var s = freshGame();
             // Victim (player 2) is leader with 40 pts; killer (player 0) has 20 pts and 2 pawns home
@@ -402,8 +402,8 @@
             var res = Engine.applyMove(s, "0-2");
             var delta = s.players[0].points - 20;
             assert(res.kills[0].wasLeaderKill === true, "Must detect leader kill");
-            assert(delta === 17, "Expected +17 (15 + 2), got +" + delta);
-            return "Killer delta: +" + delta + " (15 leader kill + 2 home pts).";
+            assert(delta === 18 && s.players[0].homePoints === 3, "Expected +18 (15 + 3), got +" + delta);
+            return "Killer delta: +" + delta + " (15 leader kill + 3 home pts).";
           }
         },
         {
@@ -566,17 +566,23 @@
         },
         {
           id: "B3",
-          name: "Boost turns OFF as soon as any pawn is on the track (including step 0) or home column.",
+          name: "Boost stays ON with ≥1 in yard and ≤1 on track (0–50); turns OFF at 2+ on track.",
           run: function () {
             var s = freshGame();
-            assert(Engine.isBoostActive(s, 0) === true, "All in yard -> boost ON");
-            Engine.setPawnStep(s, 0, 0, 0); // start cell
-            assert(Engine.isBoostActive(s, 0) === false, "Pawn on step 0 -> boost OFF");
-            Engine.setPawnStep(s, 0, 0, 51); // home column
-            assert(Engine.isBoostActive(s, 0) === false, "Pawn in home column -> boost OFF");
+            assert(Engine.isBoostActive(s, 0) === true, "4 in yard -> boost ON");
+            Engine.setPawnStep(s, 0, 0, 0); // 1 pawn on track (step 0), 3 in yard
+            assert(Engine.countPawnsOnTrack(s.players[0]) === 1, "step 0 counts as on track");
+            assert(Engine.isBoostActive(s, 0) === true, "3 yard + 1 on track -> boost ON");
+            Engine.setPawnStep(s, 0, 0, 51); // home column (does NOT count as on track)
+            assert(Engine.countPawnsOnTrack(s.players[0]) === 0, "home col 51 must NOT count as on track");
+            assert(Engine.isBoostActive(s, 0) === true, "3 yard + 1 in home col -> boost ON");
             Engine.setPawnStep(s, 0, 0, 56); // home
-            assert(Engine.isBoostActive(s, 0) === true, "1 home + 3 yard -> boost ON");
-            return "Step -1/56 only: boost ON; any pawn at 0..55: boost OFF.";
+            assert(Engine.isBoostActive(s, 0) === true, "3 yard + 1 at home -> boost ON");
+            Engine.setPawnStep(s, 0, 0, 4);
+            Engine.setPawnStep(s, 0, 1, 10); // 2 pawns on track, 2 in yard
+            assert(Engine.countPawnsOnTrack(s.players[0]) === 2, "Expected 2 pawns on track");
+            assert(Engine.isBoostActive(s, 0) === false, "2 yard + 2 on track -> boost OFF");
+            return "0–1 on track (0..50) with >=1 in yard: boost ON; home col/home excluded; 2+ on track: OFF.";
           }
         },
         {
@@ -696,10 +702,11 @@
         },
         {
           id: "D2",
-          name: "Partial-yard anti-dry-spell help boosts 6 odds only when a pawn remains in yard.",
+          name: "Partial-yard anti-dry-spell help boosts 6 odds with ≥2 on track and ≥1 in yard.",
           run: function () {
             var s = freshGame();
-            Engine.setPawnStep(s, 0, 0, 5); // 1 pawn active, 3 still in yard
+            Engine.setPawnStep(s, 0, 0, 5);
+            Engine.setPawnStep(s, 0, 1, 12); // 2 pawns on track, 2 still in yard
             assert(Math.abs(Engine.getDiceOdds(s, 0)[5] - 1 / 6) < 1e-9, "0 dry -> fair 1/6");
             s.players[0].rollsWithoutSix = 6;
             assert(Math.abs(Engine.getDiceOdds(s, 0)[5] - 0.3) < 1e-9, "6 dry -> 30%");
@@ -711,7 +718,163 @@
             // All 4 pawns out of yard -> stays strictly fair 1/6 even with high counter
             [0, 1, 2, 3].forEach(function (p) { Engine.setPawnStep(s, 0, p, 10 + p); });
             assert(Math.abs(Engine.getDiceOdds(s, 0)[5] - 1 / 6) < 1e-9, "0 in yard must always stay fair 1/6");
-            return "Yard help: 0:16.7% -> 6:30% -> 9:50% -> 12:100% | 0 in yard: fair 16.7%.";
+            return "Yard help (2 on track): 0:16.7% -> 6:30% -> 9:50% -> 12:100% | 0 in yard: fair 16.7%.";
+          }
+        },
+        {
+          id: "D3",
+          name: "All 8 dice odds cases match exactly (and faces 1–5 split remainder equally).",
+          run: function () {
+            function checkOdds(label, setupFn, expectedSix) {
+              var s = freshGame();
+              setupFn(s);
+              var probs = Engine.getDiceOdds(s, 0);
+              var sum = probs.reduce(function (a, b) { return a + b; }, 0);
+              assert(Math.abs(sum - 1) < 1e-9, label + ": probs sum != 1 (" + sum + ")");
+              assert(Math.abs(probs[5] - expectedSix) < 1e-9, label + ": expected P(6)=" + expectedSix + ", got " + probs[5]);
+              var expectedOther = (1 - expectedSix) / 5;
+              for (var i = 0; i < 5; i++) {
+                assert(Math.abs(probs[i] - expectedOther) < 1e-9, label + ": face " + (i + 1) + " expected " + expectedOther + ", got " + probs[i]);
+              }
+              var res = Engine.rollDice(s, makeRng(7));
+              var expectBoost = expectedSix > 1 / 6 + 1e-6 && s.consecutiveSixes < 2;
+              assert(res.meta.sixBlocked === (label.indexOf("2 sixes") !== -1), label + ": sixBlocked mismatch");
+              if (label.indexOf("2 sixes") !== -1) {
+                assert(res.meta.boostActive === false, label + ": boostActive must be false when blocked");
+              } else {
+                assert(res.meta.boostActive === (Engine.countPawnsInYard(s.players[0]) >= 1 && Engine.countPawnsOnTrack(s.players[0]) <= 1), label + ": boostActive mismatch");
+              }
+              void expectBoost;
+            }
+
+            checkOdds("4 in yard", function () {}, 0.25);
+            checkOdds("3 in yard, 1 on track", function (s) { Engine.setPawnStep(s, 0, 0, 10); }, 0.25);
+            checkOdds("2 in yard, 2 in home lane", function (s) { Engine.setPawnStep(s, 0, 0, 51); Engine.setPawnStep(s, 0, 1, 55); }, 0.25);
+            checkOdds("1 in yard, 3 at home", function (s) { Engine.setPawnStep(s, 0, 0, 56); Engine.setPawnStep(s, 0, 1, 56); Engine.setPawnStep(s, 0, 2, 56); }, 0.25);
+            checkOdds("2 in yard, 2 on track", function (s) { Engine.setPawnStep(s, 0, 0, 0); Engine.setPawnStep(s, 0, 1, 50); }, 1 / 6);
+            checkOdds("3 in yard, 1 on track, dry=5", function (s) { Engine.setPawnStep(s, 0, 0, 10); s.players[0].rollsWithoutSix = 5; }, 0.5);
+            checkOdds("3 in yard, 1 on track, dry=7", function (s) { Engine.setPawnStep(s, 0, 0, 10); s.players[0].rollsWithoutSix = 7; }, 1.0);
+            checkOdds("2 sixes override", function (s) { Engine.setConsecutiveSixes(s, 2); }, 0);
+
+            return "All 8 cases verified: 25%, 25%, 25%, 25%, 16.7%, 50%, 100%, 0% (1–5 split equally).";
+          }
+        },
+        {
+          id: "H1",
+          name: "Home income table: A(1 home) kills C(2 home) while B has 3 home -> A:+2 home, B:+4, C:+0.",
+          run: function () {
+            var s = freshGame();
+            // A = 0 (1 home + 1 killer on track), B = 1 (3 home), C = 2 (2 home + 1 victim on track 10)
+            Engine.setPawnStep(s, 0, 0, 56);
+            Engine.setPawnStep(s, 1, 0, 56);
+            Engine.setPawnStep(s, 1, 1, 56);
+            Engine.setPawnStep(s, 1, 2, 56);
+            Engine.setPawnStep(s, 2, 0, 56);
+            Engine.setPawnStep(s, 2, 1, 56);
+            // Put C pawn 2 at track 10 (non-safe); A pawn 1 at track 8 -> roll 2 -> kills C
+            Engine.setPawnStep(s, 2, 2, (10 - Config.PLAYERS[2].startCell + 52) % 52);
+            Engine.setPawnStep(s, 0, 1, 8);
+            // Also put a home-lane pawn (step 53) on A to verify home lane does NOT count
+            Engine.setPawnStep(s, 0, 2, 53);
+
+            Engine.setCurrentPlayer(s, 0);
+            Engine.rollDice(s, null, 2);
+            var res = Engine.applyMove(s, "0-1");
+            assert(res.kills.length === 1, "Expected 1 kill");
+            assert(s.players[0].killPoints === 10 && s.players[0].homePoints === 2 && s.players[0].points === 12, "Expected A: 10 kill + 2 home = 12, got " + s.players[0].points);
+            assert(s.players[1].homePoints === 4 && s.players[1].points === 4, "Expected B: +4 home, got " + s.players[1].points);
+            assert(s.players[2].homePoints === 0 && s.players[2].points === 0, "Expected C: +0 home, got " + s.players[2].points);
+            assert(s.players[3].homePoints === 0 && s.players[3].points === 0, "Expected D: +0 home");
+            var homeEvents = res.scoreEvents.filter(function (e) { return e.type === "home_points"; });
+            assert(homeEvents.length === 2, "Expected 2 home_points score events");
+            return "A:+10 kill +2 home (=12), B:+4 home, C:+0, D:+0 (home-lane pawn excluded).";
+          }
+        },
+        {
+          id: "S1",
+          name: "Save & resume round-trip preserves pawns, points, turn, dry count, and pending dice (no re-roll).",
+          run: function () {
+            var s = freshGame();
+            Engine.setPawnStep(s, 0, 0, 12);
+            Engine.setPawnStep(s, 1, 0, 56);
+            Engine.setPawnStep(s, 1, 1, 56);
+            Engine.setPlayerPoints(s, 1, 35);
+            s.players[0].rollsWithoutSix = 4;
+            s.consecutiveSixes = 1;
+            Engine.setCurrentPlayer(s, 0);
+            Engine.rollDice(s, null, 5); // non-6 resets consecutiveSixes->0, increments dry->5, sets pendingRoll=5
+            var raw = Engine.serializeGame(s);
+            assert(typeof raw === "string" && raw.length > 0, "serializeGame must return JSON string");
+
+            var r = Engine.deserializeGame(raw);
+            assert(r !== null, "deserializeGame must restore valid state");
+            assert(r.phase === "await_move" && r.pendingRoll === 5, "pendingRoll=5 must survive reload");
+            assert(r.currentPlayerIndex === 0 && r.consecutiveSixes === 0, "turn & reset six count mismatch");
+            assert(r.players[0].pawns[0].step === 12 && r.players[0].rollsWithoutSix === 5, "pawn step or dry count mismatch");
+            assert(r.players[1].points === 35 && Engine.countPawnsAtHome(r.players[1]) === 2, "points or home pawns mismatch");
+            var moves = Engine.getLegalMoves(r, r.currentPlayerIndex, r.pendingRoll);
+            assert(moves.length === 1 && moves[0].toStep === 17, "Resumed legal move mismatch");
+
+            // Ensure re-rolling is blocked while pendingRoll is active
+            var threw = false;
+            try { Engine.rollDice(r, makeRng(1)); } catch (err) { threw = true; }
+            assert(threw, "Resumed await_move state must NOT allow re-rolling");
+
+            // Complete the move on the resumed state and verify await_roll round-trip too
+            Engine.applyMove(r, moves[0].pawnId);
+            var raw2 = Engine.serializeGame(r);
+            var r2 = Engine.deserializeGame(raw2);
+            assert(r2 !== null && r2.phase === "await_roll" && r2.pendingRoll === null && r2.players[0].pawns[0].step === 17, "Post-move save/resume failed");
+
+            // Also verify consecutiveSixes=2 survives save/resume intact on a 6 roll
+            var sSix = freshGame();
+            sSix.consecutiveSixes = 1;
+            Engine.rollDice(sSix, null, 6);
+            var rSix = Engine.deserializeGame(Engine.serializeGame(sSix));
+            assert(rSix !== null && rSix.phase === "await_move" && rSix.pendingRoll === 6 && rSix.consecutiveSixes === 2, "consecutiveSixes=2 must survive reload");
+            return "Full round-trip verified for await_move (pendingRoll=5 & 6, consecutiveSixes=2, re-roll blocked) and await_roll.";
+          }
+        },
+        {
+          id: "S2",
+          name: "Save validation safely ignores corrupt JSON, old versions, invalid data, and game_over states.",
+          run: function () {
+            assert(Engine.deserializeGame("{not-json") === null, "Corrupt JSON must return null");
+            assert(Engine.deserializeGame("null") === null, "null JSON must return null");
+            assert(Engine.deserializeGame("[]") === null, "Array must return null");
+
+            var s = freshGame();
+            var validObj = JSON.parse(Engine.serializeGame(s));
+
+            var oldVer = JSON.parse(JSON.stringify(validObj));
+            oldVer.saveVersion = 999;
+            assert(Engine.deserializeGame(JSON.stringify(oldVer)) === null, "Wrong saveVersion must return null");
+
+            var noVer = JSON.parse(JSON.stringify(validObj));
+            delete noVer.saveVersion;
+            assert(Engine.deserializeGame(JSON.stringify(noVer)) === null, "Missing saveVersion must return null");
+
+            var badStep = JSON.parse(JSON.stringify(validObj));
+            badStep.state.players[0].pawns[0].step = 99;
+            assert(Engine.deserializeGame(JSON.stringify(badStep)) === null, "Out-of-bounds pawn step must return null");
+
+            var badCount = JSON.parse(JSON.stringify(validObj));
+            badCount.state.players.pop();
+            assert(Engine.deserializeGame(JSON.stringify(badCount)) === null, "Wrong player count must return null");
+
+            var badPending = JSON.parse(JSON.stringify(validObj));
+            badPending.state.phase = "await_move";
+            badPending.state.pendingRoll = 3; // All pawns in yard -> illegal!
+            assert(Engine.deserializeGame(JSON.stringify(badPending)) === null, "await_move with no legal move must return null");
+
+            var gameOver = freshGame();
+            gameOver.phase = "game_over";
+            assert(Engine.serializeGame(gameOver) === null, "serializeGame must return null for game_over");
+            var goObj = JSON.parse(JSON.stringify(validObj));
+            goObj.state.phase = "game_over";
+            assert(Engine.deserializeGame(JSON.stringify(goObj)) === null, "deserializeGame must reject game_over");
+
+            return "All 9 invalid/corrupt/old-version/game_over payloads safely rejected.";
           }
         }
       ];

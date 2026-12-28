@@ -11,6 +11,89 @@
   var TIMINGS = Config.TIMINGS;
   var BOARD = Config.BOARD;
   var PLAYERS = Config.PLAYERS;
+  var SAVE_KEY = "bounty_ludo_save_v1";
+
+  function saveGame() {
+    if (!state || state.phase === "game_over") {
+      clearSavedGame();
+      return;
+    }
+    try {
+      var serialized = Engine.serializeGame(state);
+      if (serialized) {
+        window.localStorage.setItem(SAVE_KEY, serialized);
+      }
+    } catch (err) {
+      // Ignore storage quota or private-mode errors
+    }
+  }
+
+  function clearSavedGame() {
+    try {
+      window.localStorage.removeItem(SAVE_KEY);
+    } catch (err) {
+      // Ignore
+    }
+  }
+
+  function loadSavedGame() {
+    try {
+      var raw = window.localStorage.getItem(SAVE_KEY);
+      if (!raw) return null;
+      var restored = Engine.deserializeGame(raw);
+      if (!restored) {
+        // Safely discard broken, old-format, or finished saves
+        window.localStorage.removeItem(SAVE_KEY);
+        return null;
+      }
+      return restored;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  // Pull-to-refresh touch fallback for mobile browsers that ignore overscroll-behavior
+  (function installPullToRefreshGuard() {
+    var startY = 0;
+    var scrollEl = null;
+
+    function findScrollableParent(target) {
+      var node = target && target.nodeType === 1 ? target : null;
+      while (node && node !== document.body && node !== document.documentElement) {
+        try {
+          var style = window.getComputedStyle(node);
+          var oy = style.overflowY;
+          if ((oy === "auto" || oy === "scroll") && node.scrollHeight > node.clientHeight + 1) {
+            return node;
+          }
+        } catch (err) {
+          break;
+        }
+        node = node.parentElement;
+      }
+      return null;
+    }
+
+    document.addEventListener("touchstart", function (ev) {
+      if (ev.touches.length !== 1) {
+        scrollEl = null;
+        return;
+      }
+      startY = ev.touches[0].clientY;
+      scrollEl = findScrollableParent(ev.target);
+    }, { passive: true });
+
+    document.addEventListener("touchmove", function (ev) {
+      if (ev.touches.length !== 1) return;
+      var dy = ev.touches[0].clientY - startY;
+      // Only guard deliberate downward pulls so taps & inner upward/downward scrolling stay unaffected
+      if (dy <= 6) return;
+      if (scrollEl && scrollEl.scrollTop > 0) return;
+      if (ev.cancelable && (window.scrollY || 0) <= 0) {
+        ev.preventDefault();
+      }
+    }, { passive: false });
+  })();
 
   /**
    * Enable ?test=1 ONLY in local environments (double-clicked file:// or localhost).
@@ -133,6 +216,7 @@
     testPlaceMode = false;
     lastSeatConfigs = seatConfigs.map(function (c) { return { name: c.name, type: c.type }; });
 
+    clearSavedGame();
     state = Engine.createGame(lastSeatConfigs);
     board.setYardNames(state.players);
     ui.clearLog();
@@ -150,6 +234,42 @@
     maybeScheduleAITurn();
   }
 
+  function resumeSavedGame(savedState) {
+    sessionId += 1;
+    clearAllTimers();
+    isBusy = false;
+    forcedDiceValue = null;
+    testPlaceMode = false;
+    state = savedState;
+    lastSeatConfigs = state.players.map(function (p) { return { name: p.name, type: p.type }; });
+    currentLegalMoves = state.phase === "await_move" && state.pendingRoll !== null
+      ? Engine.getLegalMoves(state, state.currentPlayerIndex, state.pendingRoll)
+      : [];
+
+    board.setYardNames(state.players);
+    ui.clearLog();
+    ui.closeAllModals();
+    ui.showScreen("game");
+    ui.setUpdateBannerVisible(false);
+    ui.syncTestPlayers(state.players);
+    ui.updateTestControls(forcedDiceValue, testPlaceMode);
+
+    var dieToShow = state.phase === "await_move" && state.pendingRoll !== null
+      ? state.pendingRoll
+      : (state.lastRollMeta && state.lastRollMeta.value) ? state.lastRollMeta.value : 1;
+    ui.setDieFace(dieToShow, false);
+
+    var current = state.players[state.currentPlayerIndex];
+    ui.addLog("Resumed saved game.");
+    if (state.phase === "await_move" && state.pendingRoll !== null) {
+      ui.setStatus(current.name + " rolled " + state.pendingRoll + " — tap a glowing pawn");
+    } else {
+      ui.setStatus(current.type === "human" ? current.name + ": tap your die" : current.name + " thinking...");
+    }
+    refreshView();
+    maybeScheduleAITurn();
+  }
+
   function returnToSetup() {
     sessionId += 1;
     clearAllTimers();
@@ -157,6 +277,7 @@
     currentLegalMoves = [];
     forcedDiceValue = null;
     testPlaceMode = false;
+    clearSavedGame();
     ui.closeAllModals();
     ui.showScreen("setup");
     syncUpdateBannerVisibility();
@@ -205,6 +326,9 @@
       refreshView();
       return;
     }
+
+    // Persist immediately after roll so refreshing mid-animation can never re-roll
+    saveGame();
 
     Sound.roll();
     ui.setDieFace(rollResult.value, true);
@@ -375,6 +499,13 @@
       ui.setStatus("Move error: " + err.message);
       refreshView();
       return;
+    }
+
+    // Persist immediately after move (or clear on game over) so reload mid-animation never loses or repeats it
+    if (moveResult.gameEnded) {
+      clearSavedGame();
+    } else {
+      saveGame();
     }
 
     currentLegalMoves = [];
@@ -812,5 +943,11 @@
         // Ignore registration errors on restricted origins
       });
     });
+  }
+
+  // Resume an in-progress saved game on reload (ignores corrupt/old/finished saves safely)
+  var savedState = loadSavedGame();
+  if (savedState) {
+    resumeSavedGame(savedState);
   }
 })();

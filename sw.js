@@ -1,7 +1,7 @@
 /* Bounty Ludo Service Worker — offline support & safe user-triggered updates */
 "use strict";
 
-var CACHE_VERSION = "bounty-ludo-dev";
+var CACHE_VERSION = "bounty-ludo-v2-dev";
 var CORE_ASSETS = [
   "./",
   "./index.html",

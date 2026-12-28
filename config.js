@@ -17,7 +17,8 @@
     POINTS: {
       killNormal: 10,
       killLeader: 15,
-      homePointPerPawn: 1,
+      /** Home income awarded per killed pawn, indexed by pawns at home (step 56): [0, 1, 2, 3, 4]. */
+      homeIncomeTable: [0, 2, 3, 4, 5],
       /** Finish bonuses indexed by finish order: [1st, 2nd, 3rd, 4th] */
       finish: [50, 35, 20, 0]
     },
@@ -27,22 +28,22 @@
       sides: 6,
       /** Normal fair odds: each face 1-6 is 1/6. */
       normalProbs: [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6],
-      /** Boost odds when >= 1 pawn in yard and 0 pawns on track/home column. */
+      /** Boost odds when >= 1 pawn in yard and <= 1 pawn on track (0..50). */
       boostSixProb: 0.25,
       boostOtherProb: 0.15,
       /** After this many consecutive 6s in one turn, next roll is 1-5 equally likely. */
       maxConsecutiveSixes: 2,
       /**
-       * Anti-dry-spell pity ladder when player has >= 1 pawn in yard and 0 active on track/home column.
-       * Prevents anyone sitting locked out in their yard for 10+ turns.
+       * Anti-dry-spell pity ladder when player has >= 1 pawn in yard and <= 1 pawn on track (0..50).
+       * Prevents anyone sitting locked out in their yard for too many turns.
        */
       stuckPity: [
         { minDryRolls: 7, sixProb: 1.0 },
         { minDryRolls: 5, sixProb: 0.5 }
       ],
       /**
-       * Gentle anti-dry-spell pity ladder when player already has 1+ pawn active,
-       * but still has >= 1 pawn waiting in the yard.
+       * Gentle anti-dry-spell pity ladder when player has >= 2 pawns on track (0..50)
+       * and still has >= 1 pawn waiting in the yard.
        */
       yardPity: [
         { minDryRolls: 12, sixProb: 1.0 },

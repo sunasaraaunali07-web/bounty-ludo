@@ -17,6 +17,8 @@ html,
 body {
   height: 100%;
   overflow-x: hidden;
+  overscroll-behavior: none;
+  overscroll-behavior-y: none;
 }
 
 body {
@@ -805,6 +807,8 @@ select:focus-visible,
   width: 100%;
   max-height: min(86dvh, 680px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 16px;
   border: 3px solid #ffd766;
   border-radius: 18px;
@@ -880,6 +884,8 @@ select:focus-visible,
   gap: 6px;
   max-height: 300px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   font-size: 13px;
 }
 
@@ -918,6 +924,7 @@ select:focus-visible,
 
 .ranking-table-wrap {
   overflow-x: auto;
+  overscroll-behavior: contain;
   border-radius: 10px;
   border: 2px solid #3d6fd6;
   background: #081a52;

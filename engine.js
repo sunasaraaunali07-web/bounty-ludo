@@ -68,6 +68,21 @@
   }
 
   /**
+   * Count pawns currently on the shared outer track (0..50 ONLY).
+   * Excludes yard (-1), home column (51..55), and home (56).
+   */
+  function countPawnsOnTrack(player) {
+    var count = 0;
+    for (var i = 0; i < player.pawns.length; i++) {
+      var s = player.pawns[i].step;
+      if (s >= BOARD.startStep && s <= BOARD.maxTrackStep) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  /**
    * Create a fresh 4-player game state.
    * seatConfigs: optional array of { name, type } for seats 0..3.
    */
@@ -127,15 +142,15 @@
 
   /**
    * Boost rule: active when the player has >= 1 pawn in the yard
-   * and NO pawns on the track (0..50) or home column (51..55).
-   * Pawns already at home (56) do NOT disable the boost.
+   * and <= 1 pawn on the shared track (0..50).
+   * Pawns in the home column (51..55) or at home (56) do NOT count as on track.
    */
   function isBoostActive(state, playerIndex) {
     var player = state.players[playerIndex];
     if (!player) {
       return false;
     }
-    return countPawnsInYard(player) >= 1 && countActivePawns(player) === 0;
+    return countPawnsInYard(player) >= 1 && countPawnsOnTrack(player) <= 1;
   }
 
   /**
@@ -167,10 +182,10 @@
    * Return the exact probability array [P(1), P(2), P(3), P(4), P(5), P(6)]
    * for the specified player's next roll in the current state.
    * Priority:
-   *   1. No-third-six (strictly 1-5 equally likely).
-   *   2. Stuck in yard (0 active on track/home col): 25% base boost + stuck pity ladder.
-   *   3. Yard pawn still waiting (1+ active): fair 1/6 + gentle yard pity ladder.
-   *   4. All pawns out of yard: pure fair 1/6.
+   *   1. No-third-six (consecutiveSixes >= 2): strictly 1-5 equally likely.
+   *   2. pawnsInYard >= 1 AND pawnsOnTrack <= 1: stuckPity ladder (>=7: 100%, >=5: 50%), else 25%.
+   *   3. pawnsInYard >= 1 AND pawnsOnTrack >= 2: yardPity ladder (>=12: 100%, >=9: 50%, >=6: 30%), else 1/6.
+   *   4. pawnsInYard === 0: fair 1/6 die.
    */
   function getDiceOdds(state, playerIndex) {
     if (isSixBlocked(state)) {
@@ -180,11 +195,11 @@
     if (!player) {
       return DICE.normalProbs.slice();
     }
-    var hasYard = countPawnsInYard(player) >= 1;
-    var hasActive = countActivePawns(player) > 0;
+    var pawnsInYard = countPawnsInYard(player);
+    var pawnsOnTrack = countPawnsOnTrack(player);
     var dry = player.rollsWithoutSix || 0;
 
-    if (hasYard && !hasActive) {
+    if (pawnsInYard >= 1 && pawnsOnTrack <= 1) {
       var stuckProb = lookupPitySixProb(DICE.stuckPity, dry);
       if (stuckProb !== null) {
         return makeSixWeightedProbs(stuckProb);
@@ -193,7 +208,7 @@
       return [o, o, o, o, o, DICE.boostSixProb];
     }
 
-    if (hasYard && hasActive) {
+    if (pawnsInYard >= 1 && pawnsOnTrack >= 2) {
       var yardProb = lookupPitySixProb(DICE.yardPity, dry);
       if (yardProb !== null) {
         return makeSixWeightedProbs(yardProb);
@@ -548,7 +563,7 @@
           continue;
         }
         var homes = countPawnsAtHome(state.players[h]);
-        var homePts = homes * POINTS.homePointPerPawn;
+        var homePts = POINTS.homeIncomeTable[homes] || 0;
         if (homePts > 0) {
           state.players[h].points += homePts;
           state.players[h].homePoints += homePts;
@@ -773,14 +788,247 @@
     return true;
   }
 
+  var SAVE_FORMAT_VERSION = 1;
+
+  function isNonNegInt(v) {
+    return typeof v === "number" && isFinite(v) && Math.floor(v) === v && v >= 0;
+  }
+
+  function isIntInRange(v, min, max) {
+    return typeof v === "number" && isFinite(v) && Math.floor(v) === v && v >= min && v <= max;
+  }
+
+  /**
+   * Serialize a game state into a versioned JSON string suitable for localStorage.
+   * Returns null for finished or invalid states.
+   */
+  function serializeGame(state) {
+    if (!state || (state.phase !== "await_roll" && state.phase !== "await_move")) {
+      return null;
+    }
+    var payload = {
+      saveVersion: SAVE_FORMAT_VERSION,
+      savedAt: Date.now(),
+      state: cloneState(state)
+    };
+    return JSON.stringify(payload);
+  }
+
+  /**
+   * Parse and strictly validate a saved game payload (JSON string or object).
+   * Returns a clean cloned state ready to resume, or null if corrupt/outdated/game_over.
+   */
+  function deserializeGame(raw) {
+    var parsed = raw;
+    if (typeof raw === "string") {
+      try {
+        parsed = JSON.parse(raw);
+      } catch (err) {
+        return null;
+      }
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    if (parsed.saveVersion !== SAVE_FORMAT_VERSION) {
+      return null;
+    }
+    var s = parsed.state;
+    if (!s || typeof s !== "object" || Array.isArray(s)) {
+      return null;
+    }
+    if (s.phase !== "await_roll" && s.phase !== "await_move") {
+      return null;
+    }
+    if (!Array.isArray(s.players) || s.players.length !== PLAYERS.length) {
+      return null;
+    }
+    if (!Array.isArray(s.finishOrder) || s.finishOrder.length >= BOARD.finishersToEnd) {
+      return null;
+    }
+    if (!isIntInRange(s.currentPlayerIndex, 0, PLAYERS.length - 1)) {
+      return null;
+    }
+    if (!isIntInRange(s.consecutiveSixes, 0, 10)) {
+      return null;
+    }
+    if (!isNonNegInt(s.turnNumber) || s.turnNumber < 1 || !isNonNegInt(s.moveCount)) {
+      return null;
+    }
+    if (s.winnerIndex !== null && s.winnerIndex !== undefined) {
+      return null;
+    }
+
+    var players = [];
+    for (var i = 0; i < PLAYERS.length; i++) {
+      var p = s.players[i];
+      var meta = PLAYERS[i];
+      if (!p || typeof p !== "object" || Array.isArray(p)) {
+        return null;
+      }
+      if (p.index !== i || p.id !== meta.id) {
+        return null;
+      }
+      if (typeof p.name !== "string" || !p.name.trim()) {
+        return null;
+      }
+      if (p.type !== "human" && p.type !== "computer") {
+        return null;
+      }
+      if (
+        !isNonNegInt(p.points) ||
+        !isNonNegInt(p.kills) ||
+        !isNonNegInt(p.leaderKills) ||
+        !isNonNegInt(p.killPoints) ||
+        !isNonNegInt(p.homePoints) ||
+        !isNonNegInt(p.finishPoints) ||
+        !isNonNegInt(p.rollsWithoutSix)
+      ) {
+        return null;
+      }
+      var testAdj = p.testAdjustment === undefined ? 0 : p.testAdjustment;
+      if (typeof testAdj !== "number" || !isFinite(testAdj) || Math.floor(testAdj) !== testAdj) {
+        return null;
+      }
+      if (typeof p.finished !== "boolean") {
+        return null;
+      }
+      if (p.finished) {
+        if (!isIntInRange(p.finishPosition, 1, BOARD.finishersToEnd - 1)) {
+          return null;
+        }
+      } else if (p.finishPosition !== null) {
+        return null;
+      }
+      if (!Array.isArray(p.pawns) || p.pawns.length !== BOARD.pawnsPerPlayer) {
+        return null;
+      }
+      var pawns = [];
+      for (var j = 0; j < BOARD.pawnsPerPlayer; j++) {
+        var pw = p.pawns[j];
+        if (!pw || typeof pw !== "object" || Array.isArray(pw)) {
+          return null;
+        }
+        if (pw.id !== i + "-" + j || pw.playerIndex !== i || pw.pawnIndex !== j) {
+          return null;
+        }
+        if (!isIntInRange(pw.step, BOARD.yardStep, BOARD.homeStep)) {
+          return null;
+        }
+        pawns.push({
+          id: pw.id,
+          playerIndex: i,
+          pawnIndex: j,
+          step: pw.step
+        });
+      }
+      var playerObj = {
+        index: i,
+        id: meta.id,
+        name: p.name.trim().slice(0, 16),
+        type: p.type,
+        startCell: meta.startCell,
+        points: p.points,
+        kills: p.kills,
+        leaderKills: p.leaderKills,
+        killPoints: p.killPoints,
+        homePoints: p.homePoints,
+        finishPoints: p.finishPoints,
+        testAdjustment: testAdj,
+        finishPosition: p.finishPosition,
+        finished: p.finished,
+        rollsWithoutSix: p.rollsWithoutSix,
+        pawns: pawns
+      };
+      if (playerObj.finished && countPawnsAtHome(playerObj) !== BOARD.pawnsPerPlayer) {
+        return null;
+      }
+      players.push(playerObj);
+    }
+
+    var seenFinishers = {};
+    var finishOrder = [];
+    for (var f = 0; f < s.finishOrder.length; f++) {
+      var fIdx = s.finishOrder[f];
+      if (!isIntInRange(fIdx, 0, PLAYERS.length - 1) || seenFinishers[fIdx]) {
+        return null;
+      }
+      if (!players[fIdx].finished || players[fIdx].finishPosition !== f + 1) {
+        return null;
+      }
+      seenFinishers[fIdx] = true;
+      finishOrder.push(fIdx);
+    }
+    for (var k = 0; k < players.length; k++) {
+      if (players[k].finished && !seenFinishers[k]) {
+        return null;
+      }
+    }
+
+    if (players[s.currentPlayerIndex].finished) {
+      return null;
+    }
+
+    var pendingRoll = null;
+    if (s.phase === "await_move") {
+      if (!isIntInRange(s.pendingRoll, 1, DICE.sides)) {
+        return null;
+      }
+      pendingRoll = s.pendingRoll;
+    } else if (s.pendingRoll !== null) {
+      return null;
+    }
+
+    var lastRollMeta = null;
+    if (s.lastRollMeta && typeof s.lastRollMeta === "object" && !Array.isArray(s.lastRollMeta)) {
+      var m = s.lastRollMeta;
+      if (isIntInRange(m.playerIndex, 0, PLAYERS.length - 1) && isIntInRange(m.value, 1, DICE.sides)) {
+        lastRollMeta = {
+          playerIndex: m.playerIndex,
+          value: m.value,
+          boostActive: Boolean(m.boostActive),
+          sixBlocked: Boolean(m.sixBlocked),
+          forced: Boolean(m.forced),
+          probs: Array.isArray(m.probs) && m.probs.length === DICE.sides ? m.probs.slice() : DICE.normalProbs.slice(),
+          consecutiveSixesAfter: isNonNegInt(m.consecutiveSixesAfter) ? m.consecutiveSixesAfter : 0
+        };
+      }
+    }
+
+    var restored = {
+      players: players,
+      currentPlayerIndex: s.currentPlayerIndex,
+      phase: s.phase,
+      pendingRoll: pendingRoll,
+      consecutiveSixes: s.consecutiveSixes,
+      lastRollMeta: lastRollMeta,
+      finishOrder: finishOrder,
+      turnNumber: s.turnNumber,
+      moveCount: s.moveCount,
+      winnerIndex: null
+    };
+
+    if (restored.phase === "await_move") {
+      if (getLegalMoves(restored, restored.currentPlayerIndex, restored.pendingRoll).length === 0) {
+        return null;
+      }
+    }
+
+    return restored;
+  }
+
   var LudoEngine = {
+    SAVE_FORMAT_VERSION: SAVE_FORMAT_VERSION,
     createGame: createGame,
     cloneState: cloneState,
+    serializeGame: serializeGame,
+    deserializeGame: deserializeGame,
     toTrackIndex: toTrackIndex,
     isSafeTrackCell: isSafeTrackCell,
     countPawnsAtHome: countPawnsAtHome,
     countPawnsInYard: countPawnsInYard,
     countActivePawns: countActivePawns,
+    countPawnsOnTrack: countPawnsOnTrack,
     isBoostActive: isBoostActive,
     isSixBlocked: isSixBlocked,
     getDiceOdds: getDiceOdds,

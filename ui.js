@@ -44,7 +44,10 @@
 
   function buildRulesHtml() {
     var boostSixPct = Math.round(DICE.boostSixProb * 100);
-    var boostOtherPct = Math.round(DICE.boostOtherProb * 100);
+    var homeTable = POINTS.homeIncomeTable;
+    var homeTableText = homeTable.map(function (pts, n) {
+      return n + "→" + pts;
+    }).join(", ");
     return (
       "<h3>Board &amp; Players</h3>" +
       "<ul>" +
@@ -65,14 +68,15 @@
       "<h3>Dice Odds (Fair for Everyone)</h3>" +
       "<ul>" +
       "<li>Normally 1–6 each have probability 1/6.</li>" +
-      "<li><strong>Start boost:</strong> with ≥1 pawn in yard and 0 on track/home column, 6 is <strong>" + boostSixPct + "%</strong> (jumps to 50% after 5 dry rolls, guaranteed after 7).</li>" +
-      "<li><strong>Yard help:</strong> if you have 1+ pawn out and still ≥1 in yard, long dry spells bump 6 odds to 30% (6 dry), 50% (9 dry), and guaranteed (12 dry). Resets on every 6.</li>" +
+      "<li><strong>Start boost:</strong> with ≥1 pawn in yard and <strong>0–1 pawn on track (0–50)</strong>, 6 is <strong>" + boostSixPct + "%</strong> (50% after 5 dry rolls, 100% after 7). Home-lane and finished pawns don't count as on track.</li>" +
+      "<li><strong>Yard help:</strong> with ≥1 pawn in yard and 2+ pawns on track (0–50), long dry spells bump 6 odds to 30% (6 dry), 50% (9 dry), and 100% (12 dry). Resets on every 6.</li>" +
+      "<li><strong>All out of yard:</strong> fair 1/6 die.</li>" +
       "<li><strong>No third six:</strong> after two 6s in a row, the next roll is 1–5 only (equally likely). Any non-6 resets the count.</li>" +
       "</ul>" +
       "<h3>Scoring &amp; Leader</h3>" +
       "<ul>" +
       "<li><strong>Kill:</strong> +" + POINTS.killNormal + " (or <strong>+" + POINTS.killLeader + "</strong> if victim is sole leader &gt; 0, checked right before each kill).</li>" +
-      "<li><strong>Home points:</strong> on every killed pawn, every player <em>except the victim's owner</em> gets +" + POINTS.homePointPerPawn + " per pawn at home (0–4), including killer and finished players.</li>" +
+      "<li><strong>Home income:</strong> for every killed pawn, every player <em>except the victim's owner</em> gets points by pawns at home (step 56): <strong>" + homeTableText + "</strong> (killer and finished players included; home-lane pawns don't count).</li>" +
       "<li><strong>Finish points:</strong> 1st +" + POINTS.finish[0] + ", 2nd +" + POINTS.finish[1] + ", 3rd +" + POINTS.finish[2] + ", 4th +" + POINTS.finish[3] + ".</li>" +
       "<li>Game ends when <strong>3 players</strong> finish. Winner: highest points → kills → finish position.</li>" +
       "</ul>"
